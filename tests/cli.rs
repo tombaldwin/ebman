@@ -408,7 +408,7 @@ fn ebman_with_freeze(reason: &str, incident: bool, args: &[&str]) -> Output {
     let body = format!(
         "{{\"pid\":{},\"reason\":\"{reason}\",\"incident\":{incident},\"at\":\"{}\"}}\n",
         std::process::id(),
-        chrono::Utc::now().to_rfc3339(),
+        jiff::Timestamp::now().strftime("%Y-%m-%dT%H:%M:%S+00:00"),
     );
     if let Err(e) = std::fs::write(cache.join("freeze.json"), body) {
         panic!("could not write the temp freeze marker: {e}");

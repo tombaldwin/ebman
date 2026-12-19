@@ -1207,10 +1207,11 @@ mod cursor_tests {
 /// written: `+00:00` rather than `Z`, and a fraction only when there is
 /// one, in 3, 6 or 9 digits.
 ///
-/// That shape is chrono's `to_rfc3339`, and it is in every audit line,
-/// freeze record, cost cache and JSON answer already on disk or in a
-/// consumer's parser. jiff's own `Display` writes `Z` and trims the
-/// fraction differently, so it is not a drop-in.
+/// That shape was chrono's `to_rfc3339`, which ebman used until 0.51,
+/// and it is in every audit line, freeze record, cost cache and JSON
+/// answer already on disk or in a consumer's parser. jiff's own
+/// `Display` writes `Z` and trims the fraction differently, so it is
+/// not a drop-in.
 pub(crate) fn rfc3339(t: jiff::Timestamp) -> String {
     // Through the civil time, whose sub-second part is never negative;
     // a pre-1970 Timestamp's own is.
@@ -1232,49 +1233,52 @@ pub(crate) fn rfc3339(t: jiff::Timestamp) -> String {
 mod rfc3339_tests {
     use super::rfc3339;
 
-    /// Written against chrono while both are in the build: the shape is
-    /// whatever chrono wrote, so chrono is the oracle. Each case is a
-    /// different branch of the fraction.
+    /// Each expected string is what chrono's `to_rfc3339` wrote for the
+    /// same instant, checked against chrono itself while both were in
+    /// the build. Each case is a different branch of the fraction.
     #[test]
     fn rfc3339_writes_what_chrono_wrote() {
-        for (secs, nanos) in [
-            (1_700_000_000, 0),
-            (1_700_000_000, 120_000_000),
-            (1_700_000_000, 123_456_000),
-            (1_700_000_000, 123_456_789),
-            (1_700_000_000, 5),
-            (0, 0),
-            (-1, 500_000_000),
+        for (secs, nanos, want) in [
+            (1_700_000_000, 0, "2023-11-14T22:13:20+00:00"),
+            (1_700_000_000, 120_000_000, "2023-11-14T22:13:20.120+00:00"),
+            (
+                1_700_000_000,
+                123_456_000,
+                "2023-11-14T22:13:20.123456+00:00",
+            ),
+            (
+                1_700_000_000,
+                123_456_789,
+                "2023-11-14T22:13:20.123456789+00:00",
+            ),
+            (1_700_000_000, 5, "2023-11-14T22:13:20.000000005+00:00"),
+            (0, 0, "1970-01-01T00:00:00+00:00"),
+            (-1, 500_000_000, "1969-12-31T23:59:59.500+00:00"),
         ] {
             let ours = rfc3339(jiff::Timestamp::new(secs, nanos).unwrap());
-            let chrono = chrono::DateTime::from_timestamp(secs, nanos as u32)
-                .unwrap()
-                .to_rfc3339();
-            assert_eq!(ours, chrono, "{secs}s {nanos}ns");
+            assert_eq!(ours, want, "{secs}s {nanos}ns");
         }
     }
 
     /// What ebman wrote must still parse, to the same instant: audit
     /// lines, freeze records and the cost cache are read back after an
     /// upgrade. Includes the `Z` form other tools (and the SSO cache)
-    /// write.
+    /// write. The instants were checked against chrono's parser while
+    /// both were in the build.
     #[test]
     fn jiff_reads_every_timestamp_chrono_read() {
-        for s in [
-            "2026-05-27T10:00:00+00:00",
-            "2026-05-27T10:00:00.123+00:00",
-            "2026-05-27T10:00:00.123456789+00:00",
-            "2026-05-27T10:00:00Z",
-            "2026-05-27T11:00:00+01:00",
-            "2026-05-27T10:00:00.5Z",
+        // 2026-05-27T10:00:00Z.
+        const AT: i128 = 1_779_876_000_000_000_000;
+        for (s, want) in [
+            ("2026-05-27T10:00:00+00:00", AT),
+            ("2026-05-27T10:00:00.123+00:00", AT + 123_000_000),
+            ("2026-05-27T10:00:00.123456789+00:00", AT + 123_456_789),
+            ("2026-05-27T10:00:00Z", AT),
+            ("2026-05-27T11:00:00+01:00", AT),
+            ("2026-05-27T10:00:00.5Z", AT + 500_000_000),
         ] {
             let ours: jiff::Timestamp = s.parse().unwrap_or_else(|e| panic!("{s}: {e}"));
-            let theirs = chrono::DateTime::parse_from_rfc3339(s).unwrap();
-            assert_eq!(
-                ours.as_nanosecond(),
-                i128::from(theirs.timestamp_nanos_opt().unwrap()),
-                "{s}"
-            );
+            assert_eq!(ours.as_nanosecond(), want, "{s}");
         }
     }
 }

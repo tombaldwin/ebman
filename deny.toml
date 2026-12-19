@@ -15,13 +15,12 @@ ignore = [
     # Unbounded empty DATA frames is a server-side DoS, and the shipped
     # binary does not contain this h2. Reviewed 2026-10-20.
     "RUSTSEC-2026-0258",
-    # chrono is unmaintained (an informational notice: no vulnerability,
-    # and no version to move to). ebman uses it directly throughout, and
-    # the move to a maintained crate is the next piece of work. TEST
-    # builds also reach it, through `aws-smithy-mocks` (a dev-dependency)
-    # -> aws-smithy-protocol-test -> cbor-diag, so once ebman drops it
-    # this entry narrows to that test-only path, like the h2 one above,
-    # rather than going away. Reviewed 2026-12-19.
+    # chrono, unmaintained (an informational notice: no vulnerability,
+    # and no version to move to). ebman itself moved to jiff in 0.51.0;
+    # chrono is now reached only by TEST builds, through
+    # `aws-smithy-mocks` (a dev-dependency) -> aws-smithy-protocol-test
+    # -> cbor-diag. The shipped binary does not contain it. Reviewed
+    # 2026-12-19.
     "RUSTSEC-2026-0543",
 ]
 

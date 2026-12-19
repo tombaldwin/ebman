@@ -52,7 +52,6 @@ aws-sdk-cloudwatchlogs = { version = "1", default-features = false, features = [
 aws-sdk-s3 = { version = "1", default-features = false, features = ["http-1x", "default-https-client", "rt-tokio"] }
 aws-sdk-ec2 = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-acm = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
-chrono = "0.4"
 color-eyre = "0.6"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
