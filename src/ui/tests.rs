@@ -2405,3 +2405,43 @@ fn region_label_names_the_home_region_alone_when_nothing_is_beside_it() {
 fn region_label_counts_the_regions_beside_home() {
     assert_eq!(super::header::region_label("us-west-1", 2), "us-west-1 +2");
 }
+
+/// The `:why` drill texts, whole. Both showed local time through a
+/// lookup on every call until it moved onto App; pinned here with the
+/// zone given, so the time, the zone and every other line are checked.
+#[test]
+fn why_drill_texts_name_the_time_in_the_given_zone() {
+    let at = jiff::Timestamp::constant(1_779_876_000, 0); // 2026-05-27T10:00:00Z
+    let tz = jiff::tz::TimeZone::fixed(jiff::tz::offset(1));
+    let event = crate::aws::Event {
+        at: Some(at),
+        env: "api-prod".into(),
+        application: "shop".into(),
+        message: "Environment health has transitioned to Severe.".into(),
+        severity: "WARN".into(),
+        version_label: None,
+    };
+    assert_eq!(
+        super::overlays::format_why_event(&event, &tz),
+        "event @ 2026-05-27 11:00:00 +01\nseverity: WARN\n\n\
+         Environment health has transitioned to Severe."
+    );
+    let version = crate::aws::AppVersion {
+        label: "build-42".into(),
+        description: "fix the checkout".into(),
+        created: Some(at),
+    };
+    assert_eq!(
+        super::overlays::format_why_deploy(&version, &tz),
+        "version:     build-42\ndeployed at: 2026-05-27 11:00:00 +01\n\nfix the checkout\n"
+    );
+    let undated = crate::aws::AppVersion {
+        created: None,
+        description: String::new(),
+        ..version
+    };
+    assert_eq!(
+        super::overlays::format_why_deploy(&undated, &tz),
+        "version:     build-42\ndeployed at: (unknown time)\n"
+    );
+}

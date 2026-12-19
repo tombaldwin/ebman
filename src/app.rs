@@ -2451,15 +2451,7 @@ impl App {
             self.event_panel.cursor = None;
             return;
         };
-        let when = ev
-            .at
-            .map(|t| {
-                t.to_zoned_datetime(self.local_tz.clone())
-                    .strftime("%Y-%m-%d %H:%M:%S")
-                    .to_string()
-            })
-            .unwrap_or_else(|| "—".into());
-        let line = format!("{when}  [{}]  {}  {}", ev.severity, ev.env, ev.message);
+        let line = event_yank_line(ev, &self.local_tz);
         match yank(&line) {
             Ok(()) => {
                 self.status_message = Some(format!(
@@ -2470,6 +2462,21 @@ impl App {
             Err(e) => self.error_message = Some(format!("clipboard error: {e}")),
         }
     }
+}
+
+/// The line `y` copies for an event: "time  [severity]  env  message",
+/// the time in the operator's zone. Pure, because the clipboard is a
+/// no-op under test and the line would otherwise be untestable.
+pub(crate) fn event_yank_line(ev: &crate::aws::Event, tz: &jiff::tz::TimeZone) -> String {
+    let when = ev
+        .at
+        .map(|t| {
+            t.to_zoned_datetime(tz.clone())
+                .strftime("%Y-%m-%d %H:%M:%S")
+                .to_string()
+        })
+        .unwrap_or_else(|| "—".into());
+    format!("{when}  [{}]  {}  {}", ev.severity, ev.env, ev.message)
 }
 
 /// Pure: build the reverse-action of an option-settings write by

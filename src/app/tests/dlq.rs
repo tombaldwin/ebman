@@ -1308,3 +1308,43 @@ fn the_viewed_url_follows_the_toggle() {
     dlq.viewing = crate::app::QueueView::Main;
     assert_eq!(dlq.viewed_url(), "https://sqs/main");
 }
+
+/// Enter on a message opens its detail: which queue, the id, the
+/// receive count, when it was sent in the operator's zone, its size and
+/// its body.
+#[tokio::test]
+async fn enter_on_a_dlq_message_opens_its_detail() {
+    let mut app = test_app();
+    app.local_tz = jiff::tz::TimeZone::fixed(jiff::tz::offset(1));
+    let mut dlq = crate::app::DlqState::open(
+        "wk-prod".into(),
+        "us-east-1".into(),
+        "https://sqs.eu-west-2.amazonaws.com/1/awseb-main".into(),
+        "https://sqs.eu-west-2.amazonaws.com/1/awseb-main-dlq".into(),
+        crate::app::QueueView::Dlq,
+    );
+    dlq.messages = vec![crate::aws::QueueMessage {
+        sent_at: Some(jiff::Timestamp::constant(1_779_876_000, 0)),
+        body: "poison".into(),
+        receive_count: 7,
+        ..msg("MSG-1")
+    }];
+    dlq.list_state.select(Some(0));
+    app.dlq = Some(dlq);
+    app.mode = crate::app::Mode::Dlq;
+
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+    let Some(Overlay::Describe(body)) = &app.current_overlay else {
+        panic!("Enter opened no message detail");
+    };
+    assert_eq!(
+        body,
+        "DLQ message\n\
+         ─────────────────────────────\n\
+         id:           MSG-1\n\
+         receive-count:7\n\
+         sent:         2026-05-27 11:00:00 +01\n\
+         bytes:        6\n\n\
+         ─ body ─\npoison\n\nesc / q to close"
+    );
+}

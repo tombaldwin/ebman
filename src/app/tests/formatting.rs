@@ -584,3 +584,69 @@ fn format_ssm_results_empty_rows_produces_stub() {
     let body = crate::app::format_ssm_results("uptime", &[]);
     assert!(body.contains("No instances targeted"));
 }
+
+/// The `:messages` dump: every entry's time in the operator's zone, its
+/// tag and its text, and the empty case's own line.
+#[tokio::test]
+async fn the_message_log_dump_shows_each_entry_in_local_time() {
+    let mut app = test_app();
+    app.local_tz = jiff::tz::TimeZone::fixed(jiff::tz::offset(1));
+    let empty = app.format_message_log();
+    assert!(empty.ends_with("no messages yet\n"), "{empty}");
+    let at = jiff::Timestamp::constant(1_779_876_000, 0); // 10:00:00Z
+    app.message_log
+        .push_back((at, MsgKind::Info, "deployed".into()));
+    app.message_log.push_back((
+        at + jiff::SignedDuration::from_secs(5),
+        MsgKind::Error,
+        "it broke".into(),
+    ));
+    let dump = app.format_message_log();
+    assert!(
+        dump.ends_with(
+            "recent messages (most recent last)\n\
+             ─────────────────────────────────\n\n\
+             11:00:00  INFO  deployed\n\
+             11:00:05  ERR   it broke\n"
+        ),
+        "{dump}"
+    );
+}
+
+/// Yanking an event line copies "time  [severity]  env  message", the
+/// time in the operator's zone. The clipboard is a no-op under test, so
+/// the status line's character count is what pins the line.
+#[tokio::test]
+async fn yanking_an_event_copies_its_line_in_local_time() {
+    let mut app = test_app();
+    app.local_tz = jiff::tz::TimeZone::fixed(jiff::tz::offset(1));
+    app.event_panel.events = vec![mk_fleet_event(
+        "api-prod",
+        "ERROR",
+        "boom",
+        1_779_876_000_000,
+    )];
+    let line = "2026-05-27 11:00:00  [ERROR]  api-prod  boom";
+    assert_eq!(
+        crate::app::event_yank_line(&app.event_panel.events[0], &app.local_tz),
+        line
+    );
+    let mut undated = app.event_panel.events[0].clone();
+    undated.at = None;
+    assert_eq!(
+        crate::app::event_yank_line(&undated, &app.local_tz),
+        "—  [ERROR]  api-prod  boom"
+    );
+    app.yank_event_at(0);
+    assert_eq!(
+        app.status_message.as_deref(),
+        Some(format!("yanked event line ({} chars)", line.chars().count()).as_str())
+    );
+
+    // An index past the end clears the cursor rather than yanking.
+    app.status_message = None;
+    app.event_panel.cursor = Some(3);
+    app.yank_event_at(3);
+    assert_eq!(app.event_panel.cursor, None);
+    assert_eq!(app.status_message, None);
+}
