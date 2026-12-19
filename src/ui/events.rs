@@ -209,7 +209,9 @@ pub(crate) fn age_color(
         return theme.muted;
     };
     let dur = now.duration_since(u);
-    if dur < jiff::SignedDuration::ZERO || dur < jiff::SignedDuration::from_hours(24) {
+    // A stamp in the future (clock skew) is negative, so it falls in the
+    // fresh band rather than the stale one.
+    if dur < jiff::SignedDuration::from_hours(24) {
         theme.title_alt
     } else if dur > jiff::SignedDuration::from_hours(24 * 30) {
         theme.muted

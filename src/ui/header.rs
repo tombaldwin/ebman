@@ -775,8 +775,9 @@ pub(crate) fn highlight_env_in_summary(
 /// is competing for the slot. Reads only from `App` fields the hint
 /// cares about, returns the first matching nudge (priority order:
 /// alerts > pending > sso > filter-heavy > newly_added). Returns
-/// `None` when nothing's worth saying — keeps the footer quiet.
-pub(crate) fn context_hint(app: &App) -> Option<String> {
+/// `None` when nothing's worth saying — keeps the footer quiet. `now` is
+/// a parameter so the SSO window's edges can be tested.
+pub(crate) fn context_hint(app: &App, now: jiff::Timestamp) -> Option<String> {
     // Red envs — point at the v0.3.0 triage tool. The alerts pill in
     // the header already shows the count, so this hint doesn't repeat
     // it; it sends the operator at the action.
@@ -799,7 +800,7 @@ pub(crate) fn context_hint(app: &App) -> Option<String> {
     }
     // SSO about to expire — re-login *before* the next refresh fails.
     if let Some(exp) = app.sso_expiry {
-        let remaining = exp.duration_since(jiff::Timestamp::now());
+        let remaining = exp.duration_since(now);
         if remaining > jiff::SignedDuration::ZERO && remaining < jiff::SignedDuration::from_mins(15)
         {
             return Some(format!(

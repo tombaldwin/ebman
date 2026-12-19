@@ -170,7 +170,7 @@ pub(crate) fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
                     format!(" filter: {}", app.view.filter().text()),
                     Style::default().fg(theme.health_yellow),
                 ));
-            } else if let Some(hint) = context_hint(app) {
+            } else if let Some(hint) = context_hint(app, jiff::Timestamp::now()) {
                 // Context-aware nudge — only fires when the status / error
                 // / filter slots are empty so it doesn't trample anything
                 // the user is actively reading.

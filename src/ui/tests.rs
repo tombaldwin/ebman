@@ -359,6 +359,15 @@ fn age_color_future_clock_skew_is_fresh_not_stale() {
 }
 
 #[test]
+fn age_color_boundary_at_30d_is_still_normal() {
+    // Exactly 30 days: stale is strictly older than that.
+    let t = Theme::dark();
+    let now = jiff::Timestamp::now();
+    let updated = now - jiff::SignedDuration::from_hours(24 * 30);
+    assert_eq!(super::age_color(Some(updated), now, &t), t.text);
+}
+
+#[test]
 fn age_color_boundary_at_24h_is_normal() {
     // Exactly 24h: dur < 24h is false, dur > 30d is false → normal (text).
     let t = Theme::dark();
@@ -2443,5 +2452,71 @@ fn why_drill_texts_name_the_time_in_the_given_zone() {
     assert_eq!(
         super::overlays::format_why_deploy(&undated, &tz),
         "version:     build-42\ndeployed at: (unknown time)\n"
+    );
+}
+
+/// The footer's nudge, in priority order, and the SSO window's edges:
+/// it warns while the session has more than none and under fifteen
+/// minutes left, and the count of actions in flight starts at three.
+#[test]
+fn the_context_hint_picks_the_first_nudge_that_applies() {
+    let now = jiff::Timestamp::constant(1_779_876_000, 0);
+    let mut app =
+        crate::app::App::for_tests(crate::aws::AwsClient::stub(), crate::config::parse(""));
+    assert_eq!(
+        super::header::context_hint(&app, now),
+        None,
+        "a quiet app says nothing"
+    );
+
+    app.caches
+        .newly_added
+        .insert(crate::app::EnvKey::new("us-east-1", "api-new"));
+    assert_eq!(
+        super::header::context_hint(&app, now).as_deref(),
+        Some("1 new env this refresh (marked +)")
+    );
+
+    let sso_in = |mins: i64, app: &mut crate::app::App| {
+        app.sso_expiry = Some(now + jiff::SignedDuration::from_mins(mins));
+        super::header::context_hint(app, now)
+    };
+    assert_eq!(
+        sso_in(10, &mut app).as_deref(),
+        Some("SSO expires in 10m — `aws sso login --profile default`")
+    );
+    assert_eq!(
+        sso_in(15, &mut app).as_deref(),
+        Some("1 new env this refresh (marked +)"),
+        "fifteen minutes left is outside the warning"
+    );
+    assert_eq!(
+        sso_in(0, &mut app).as_deref(),
+        Some("1 new env this refresh (marked +)"),
+        "an expired session is the refresh error's to report"
+    );
+    app.sso_expiry = Some(now + jiff::SignedDuration::from_mins(10));
+
+    for i in 0..2 {
+        let _ = app.push_pending("restart", format!("env-{i}"));
+    }
+    assert!(
+        super::header::context_hint(&app, now)
+            .unwrap_or_default()
+            .starts_with("SSO"),
+        "two in flight is not worth a nudge"
+    );
+    let _ = app.push_pending("restart", "env-2");
+    assert_eq!(
+        super::header::context_hint(&app, now).as_deref(),
+        Some("3 actions in flight — `:pending` to review")
+    );
+
+    app.alerts = 1;
+    assert!(
+        super::header::context_hint(&app, now)
+            .unwrap_or_default()
+            .starts_with("`!` on a Red env"),
+        "a Red env outranks everything"
     );
 }
