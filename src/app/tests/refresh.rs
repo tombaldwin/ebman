@@ -2689,3 +2689,124 @@ fn format_lineage_omits_zero_spans_and_gaps() {
          esc / q to close"
     );
 }
+
+/// An App whose home client answers EB calls from `rules`.
+fn app_with_eb(rules: &[&aws_smithy_mocks::Rule]) -> App {
+    let sdk = aws_config::SdkConfig::builder()
+        .region(aws_config::Region::new("us-east-1"))
+        .behavior_version(aws_config::BehaviorVersion::latest())
+        .build();
+    let eb = aws_smithy_mocks::mock_client!(
+        aws_sdk_elasticbeanstalk,
+        aws_smithy_mocks::RuleMode::MatchAny,
+        rules
+    );
+    let client = crate::aws::AwsClient::for_tests(
+        eb,
+        aws_sdk_sqs::Client::new(&sdk),
+        aws_sdk_cloudwatch::Client::new(&sdk),
+        aws_sdk_cloudwatchlogs::Client::new(&sdk),
+        aws_sdk_s3::Client::new(&sdk),
+        aws_sdk_ec2::Client::new(&sdk),
+    );
+    App::for_tests(client, crate::config::parse(""))
+}
+
+/// The Applications view's "latest version" column: each app's newest
+/// version label and when it was created, from its version list.
+#[tokio::test]
+async fn each_application_gets_its_newest_version() {
+    use aws_sdk_elasticbeanstalk::operation::describe_application_versions::DescribeApplicationVersionsOutput;
+    use aws_sdk_elasticbeanstalk::types::ApplicationVersionDescription;
+    let versions =
+        aws_smithy_mocks::mock!(aws_sdk_elasticbeanstalk::Client::describe_application_versions)
+            .match_requests(|r| r.application_name() == Some("shop"))
+            .then_output(|| {
+                let v = |label: &str, secs: i64| {
+                    ApplicationVersionDescription::builder()
+                        .version_label(label)
+                        .date_created(aws_smithy_types::DateTime::from_secs(secs))
+                        .build()
+                };
+                DescribeApplicationVersionsOutput::builder()
+                    .application_versions(v("build-2", 1_779_876_000))
+                    .application_versions(v("build-1", 1_779_000_000))
+                    .build()
+            });
+    let mut app = app_with_eb(&[&versions]);
+    app.caches.applications = vec![crate::aws::Application {
+        name: "shop".into(),
+        description: String::new(),
+        date_created: None,
+        date_updated: None,
+        version_count: 2,
+        templates: Vec::new(),
+        latest_version_label: None,
+        latest_version_created: None,
+    }];
+    while app.msg_rx.try_recv().is_ok() {}
+    app.spawn_app_latest_versions();
+    let results = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        loop {
+            if let AppMsg::AppLatestVersions { results, .. } =
+                app.msg_rx.recv().await.expect("a result")
+            {
+                return results;
+            }
+        }
+    })
+    .await
+    .expect("the latest versions arrive");
+    assert_eq!(
+        results,
+        vec![(
+            "shop".to_string(),
+            Some("build-2".to_string()),
+            Some(jiff::Timestamp::constant(1_779_876_000, 0))
+        )]
+    );
+}
+
+/// `:event-tail` opens its overlay, then delivers the first batch
+/// oldest-first, as the ring buffer appends.
+#[tokio::test]
+async fn the_event_tail_opens_and_delivers_its_first_batch() {
+    use aws_sdk_elasticbeanstalk::operation::describe_events::DescribeEventsOutput;
+    use aws_sdk_elasticbeanstalk::types::EventDescription;
+    let events = aws_smithy_mocks::mock!(aws_sdk_elasticbeanstalk::Client::describe_events)
+        .then_output(|| {
+            let e = |msg: &str, secs: i64| {
+                EventDescription::builder()
+                    .environment_name("api-prod")
+                    .message(msg)
+                    .event_date(aws_smithy_types::DateTime::from_secs(secs))
+                    .build()
+            };
+            DescribeEventsOutput::builder()
+                .events(e("newer", 1_779_876_060))
+                .events(e("older", 1_779_876_000))
+                .build()
+        });
+    let mut app = app_with_eb(&[&events]);
+    while app.msg_rx.try_recv().is_ok() {}
+    app.spawn_event_tail();
+    let (opened, batch) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        let mut opened = false;
+        loop {
+            match app.msg_rx.recv().await.expect("a message") {
+                AppMsg::EventTailOpened { .. } => opened = true,
+                AppMsg::EventTailEvents { result, .. } => return (opened, result),
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("the first batch arrives");
+    assert!(opened, "the overlay opens before the first batch");
+    let messages: Vec<String> = batch
+        .expect("events")
+        .into_iter()
+        .map(|e| e.message)
+        .collect();
+    assert_eq!(messages, vec!["older".to_string(), "newer".to_string()]);
+}
