@@ -264,7 +264,7 @@ impl AwsClient {
     /// `deadline` ends the walk the same way the page cap does: a page
     /// still in flight when it passes is dropped and the scan reports
     /// incomplete. Without it a wide window over a busy group walked
-    /// past the MCP client's 30s tool limit, and the caller got a dead
+    /// past ebman's 30s tool limit, and the caller got a dead
     /// tool instead of the partial answer `complete: false` exists for.
     pub(crate) async fn fetch_latest_log_events(
         &self,

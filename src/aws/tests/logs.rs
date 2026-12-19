@@ -627,7 +627,7 @@ fn far_deadline() -> tokio::time::Instant {
 /// A scan that runs out of time reports incomplete.
 ///
 /// The field report: three `recent_logs` calls over a 25-hour window
-/// all died at the client's 30s tool limit with no rows, because
+/// all died at the 30s tool limit with no rows, because
 /// nothing but the page cap bounded the walk. The deadline here is
 /// already past, so the first page is never waited for; the mock
 /// would have finished the window in one page, so `complete` can only

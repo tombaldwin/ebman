@@ -588,8 +588,9 @@ const _: () = assert!(PLAN_LINT_SECS * 2 < TOOL_TIMEOUT_SECS);
 const REGION_TIMEOUT_SECS: u64 = 25;
 const _: () = assert!(REGION_TIMEOUT_SECS < TOOL_TIMEOUT_SECS);
 
-/// How long `recent_logs` may spend reading log groups, leaving the
-/// rest of the call's limit for the group lookup and the reply.
+/// How long `recent_logs` may spend finding and reading log groups,
+/// leaving the rest of the call's limit for a page in flight and the
+/// reply.
 const LOG_SCAN_SECS: u64 = 20;
 const _: () = assert!(LOG_SCAN_SECS + 5 <= TOOL_TIMEOUT_SECS);
 
@@ -862,9 +863,9 @@ fn render_events_json(events: &[aws::Event]) -> String {
 /// Cap how many log groups one `recent_logs` call walks, and say
 /// whether anything was dropped.
 ///
-/// Bounded like the drift and lint fan-outs: each group costs up to 20
-/// paged calls, and the groups are read at once against the account's
-/// CloudWatch Logs request rate.
+/// Each group costs up to 20 paged calls against the account's
+/// CloudWatch Logs request rate, and every group must fit inside the
+/// scan's deadline.
 ///
 /// A truncated group list makes the answer incomplete, because the
 /// dropped groups might hold the newest lines — the same instruction
@@ -2123,13 +2124,22 @@ impl Server {
             ));
         }
 
+        // The deadline runs from here, not from the scan: the client's
+        // credentials and the group lookup come out of the same 30s, and
+        // a deadline started after them could still run the call out.
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(LOG_SCAN_SECS);
         let client = self.client(args).await?;
         let profile = arg_str(args, "profile");
         let groups = match arg_str(args, "log_group") {
             Some(g) => vec![g],
-            None => client
-                .discover_env_log_groups(&env_name)
+            None => tokio::time::timeout_at(deadline, client.discover_env_log_groups(&env_name))
                 .await
+                .map_err(|_| {
+                    format!(
+                        "listing {env_name}'s log groups took over {LOG_SCAN_SECS}s; \
+                         name one with `log_group`"
+                    )
+                })?
                 .map_err(|e| tool_error(&profile, "discover_env_log_groups", &e.to_string()))?,
         };
 
@@ -2161,21 +2171,28 @@ impl Server {
 
         let since_ms = (chrono::Utc::now() - chrono::Duration::minutes(since_minutes as i64))
             .timestamp_millis();
-        // Bounded like the drift and lint fan-outs: each group costs up
-        // to 20 paged calls, and the groups share the account's
-        // CloudWatch Logs request rate. Truncating is reported, not
+        // Capped because each group costs up to 20 paged calls against
+        // the account's CloudWatch Logs request rate. Truncating is reported, not
         // hidden — `complete: false` already means "narrow the window",
         // and a dropped group is the same instruction.
         let (groups, mut complete) = cap_log_groups(groups, arg_str(args, "log_group").is_some());
-        // The groups are read together under one deadline, inside the
-        // call's own limit: walked one after another, seven groups over
-        // a day-long window died at the 30s limit with nothing to show.
+        // The groups are read FETCH_CONCURRENCY at a time under the
+        // call's deadline: walked one after another, seven groups over a
+        // day-long window died at the 30s limit with nothing to show.
         // A group cut short by the deadline makes the answer incomplete.
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(LOG_SCAN_SECS);
-        let scans = futures::future::join_all(groups.iter().map(|g| {
-            client.fetch_latest_log_events(g, since_ms, limit, filter.as_deref(), deadline)
-        }))
-        .await;
+        let fetches: Vec<_> = groups
+            .iter()
+            .map(|g| {
+                client.fetch_latest_log_events(g, since_ms, limit, filter.as_deref(), deadline)
+            })
+            .collect();
+        let scans: Vec<_> = {
+            use futures::StreamExt;
+            futures::stream::iter(fetches)
+                .buffered(FETCH_CONCURRENCY)
+                .collect()
+                .await
+        };
         let mut events: Vec<(String, crate::aws::LogEvent)> = Vec::new();
         let mut truncated = false;
         for (g, scan) in groups.iter().zip(scans) {
