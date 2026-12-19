@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Timestamps moved from `chrono` to `jiff`.** `chrono` is unmaintained
+  (RUSTSEC-2026-0543) and is no longer in the shipped binary. Every
+  timestamp ebman writes keeps its exact shape: audit lines, freeze
+  records, the cost cache, deploy snapshots and JSON answers still say
+  `2026-05-27T10:00:00+00:00`, with a fraction only when there is one,
+  and everything written before still reads back. No public library
+  item named a `chrono` type, so the API is unchanged.
+- **Local times name their zone.** The four places that show local
+  time (the Config tab's "updated", and the event, version and DLQ
+  message detail views) end in the zone's abbreviation (`BST`, `CET`)
+  where they showed the offset (`+01:00`). Drilling into
+  a Health-tab event now shows its time in that same shape; it showed
+  `2026-05-24 15:30:00.123 +01:00`.
+
 ## [0.50.1] - 2026-12-19
 
 ### Security
