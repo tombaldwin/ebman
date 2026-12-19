@@ -650,3 +650,20 @@ async fn yanking_an_event_copies_its_line_in_local_time() {
     assert_eq!(app.event_panel.cursor, None);
     assert_eq!(app.status_message, None);
 }
+
+/// The message log keeps the newest MESSAGE_LOG_CAP entries, each with
+/// its kind and text, dropping the oldest once full.
+#[tokio::test]
+async fn the_message_log_keeps_the_newest_entries() {
+    let mut app = test_app();
+    for i in 0..crate::app::MESSAGE_LOG_CAP + 2 {
+        app.log_message(MsgKind::Info, format!("m{i}"));
+    }
+    app.log_message(MsgKind::Error, "last".into());
+    assert_eq!(app.message_log.len(), crate::app::MESSAGE_LOG_CAP);
+    let (_, kind, text) = app.message_log.back().expect("an entry");
+    assert!(matches!(kind, MsgKind::Error));
+    assert_eq!(text, "last");
+    let (_, _, oldest) = app.message_log.front().expect("an entry");
+    assert_eq!(oldest, "m3", "the three oldest were dropped");
+}
