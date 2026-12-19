@@ -818,3 +818,12 @@ fn nothing_re_expresses_the_peek_gate() {
         );
     }
 }
+
+#[test]
+fn a_logs_window_starts_its_minutes_before_now() {
+    let now = jiff::Timestamp::constant(1_779_876_000, 0);
+    assert_eq!(
+        logs_window_start_ms(now, 90),
+        1_779_876_000_000 - 90 * 60_000
+    );
+}

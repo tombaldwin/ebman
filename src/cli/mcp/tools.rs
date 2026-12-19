@@ -860,6 +860,12 @@ fn render_events_json(events: &[aws::Event]) -> String {
     format!("[{}]", entries.join(","))
 }
 
+/// Where a `recent_logs` window starts: `since_minutes` before `now`, in
+/// the epoch milliseconds FilterLogEvents takes.
+fn logs_window_start_ms(now: jiff::Timestamp, since_minutes: u64) -> i64 {
+    (now - jiff::SignedDuration::from_mins(since_minutes as i64)).as_millisecond()
+}
+
 /// Cap how many log groups one `recent_logs` call walks, and say
 /// whether anything was dropped.
 ///
@@ -2170,9 +2176,7 @@ impl Server {
             );
         }
 
-        let since_ms = (jiff::Timestamp::now()
-            - jiff::SignedDuration::from_mins(since_minutes as i64))
-        .as_millisecond();
+        let since_ms = logs_window_start_ms(jiff::Timestamp::now(), since_minutes);
         // Capped because each group costs up to 20 paged calls against
         // the account's CloudWatch Logs request rate. Truncating is reported, not
         // hidden — `complete: false` already means "narrow the window",
