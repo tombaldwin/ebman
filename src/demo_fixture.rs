@@ -801,6 +801,47 @@ pub(crate) fn install(app: &mut App) {
 
 #[cfg(test)]
 mod tests {
+    /// Every time the demo shows is in the past of its own "now": an env
+    /// updated, a version created, an instance launched or an event
+    /// raised in the future reads as an "in -5m" age in every recording.
+    /// And the fleet has instances to show at all.
+    #[test]
+    fn every_demo_time_is_before_the_fixture_now() {
+        let now = super::fixture_now();
+        let mut times: Vec<(String, jiff::Timestamp)> = Vec::new();
+        for e in super::envs() {
+            times.push((
+                format!("env {} updated", e.name),
+                e.updated.expect("updated"),
+            ));
+            for i in super::instances_for(&e.name) {
+                times.push((
+                    format!("instance {} launched", i.id),
+                    i.launched_at.expect("launched"),
+                ));
+            }
+        }
+        for v in super::deploys_for_app("poly") {
+            times.push((
+                format!("version {} created", v.label),
+                v.created.expect("created"),
+            ));
+        }
+        for ev in super::events() {
+            times.push((format!("event {:?}", ev.message), ev.at.expect("at")));
+        }
+        assert!(
+            times.iter().any(|(what, _)| what.starts_with("instance ")),
+            "the demo fleet has instances"
+        );
+        for (what, at) in &times {
+            assert!(
+                at < &now,
+                "{what} at {at} is not before the fixture's now {now}"
+            );
+        }
+    }
+
     /// The anchor is a bare epoch second, so the date it stands for is
     /// pinned here rather than trusted to the comment beside it.
     #[test]
