@@ -3905,3 +3905,36 @@ async fn an_older_log_tail_cannot_land_over_a_newer_one() {
     assert_eq!(tail.stage, LogTailStage::Ready);
     assert!(tail.error.is_some(), "the newer (offline) failure shows");
 }
+
+/// Drilling into an event shows its time as "date time zone", the
+/// shape the other event view uses. jiff's own Display of a zoned time
+/// is `2026-05-24T15:30:00+01:00[Europe/London]`, which is what this
+/// view printed the moment it stopped formatting explicitly.
+#[tokio::test]
+async fn a_drilled_event_shows_its_time_without_the_zone_name() {
+    let mut app = detail_on("api-prod");
+    {
+        let d = app.detail.as_mut().expect("detail open");
+        d.instances.clear();
+        d.events = vec![crate::aws::Event {
+            at: Some(jiff::Timestamp::now() - jiff::SignedDuration::from_mins(1)),
+            env: "api-prod".into(),
+            application: "shop".into(),
+            message: "boom".into(),
+            severity: "ERROR".into(),
+            version_label: None,
+        }];
+        d.health_cursor = 0;
+    }
+    app.drill_health_item();
+    let Some(Overlay::TextDump { body, .. }) = &app.current_overlay else {
+        panic!("no event overlay: {:?}", app.current_overlay.is_some());
+    };
+    let first = body.lines().next().unwrap_or_default();
+    let b = first.as_bytes();
+    assert!(
+        b.len() > 20 && b[4] == b'-' && b[10] == b' ' && b[13] == b':' && b[19] == b' ',
+        "date, a space, the time, a space, the zone: {first:?}"
+    );
+    assert!(!first.contains('['), "no bracketed zone name: {first:?}");
+}
