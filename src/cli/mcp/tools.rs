@@ -228,7 +228,7 @@ fn read_tool_table() -> Value {
         },
         {
             "name": "recent_logs",
-            "description": "The NEWEST log lines for an environment, from CloudWatch Logs or EB's own tail. NOT REDACTED: log lines are free text and this tool returns them verbatim, so anything an application logged — tokens, connection strings, customer data — reaches the client. ebman's redaction is namespace-and-key based (`get_option_settings`, `drift`, `audit_log`) and cannot apply here; use `filter` to narrow what you pull rather than relying on it being scrubbed. CAVEATS: returns the newest in the window, not the oldest — `FilterLogEvents` itself returns matches oldest-first, so a naive query answers \"is this still running?\" with lines from hours ago and looks plausible doing it. If `complete` is false the SCAN stopped early and what you have is the OLDEST part of the window: narrow `since_minutes` rather than trusting the result. `complete` is about the scan, NOT about the result — `truncated_by_limit` is the other half, and says the window held more than `limit` so you have the newest slice of a larger set. Both can be true at once: a complete scan of two hours returning the newest 5 of thousands is `complete: true, truncated_by_limit: true`, and reading the first without the second gives you \"that is all there was\". When `complete` is FALSE and `truncated_by_limit` is true, what you hold is the newest slice of the OLDEST scanned prefix — a middle slice, not the newest overall; narrow the window before reading anything into the ordering. `log_group` defaults to the environment's own groups (`/aws/elasticbeanstalk/<env>/…`). `source` says where the lines came from: `cloudwatch`, or `eb_tail` when the env streams no logs — then ebman asks EB for its own tail of each instance (RequestEnvironmentInfo, which uploads a sample to EB's S3 bucket; it changes nothing on the env), waiting up to 8s for a sample and 15s for the fetch; those lines have no timestamp, `group` is the log file and `stream` the instance, `since_minutes` does not apply, `filter` is a plain substring and `limit` is per instance. `filter` is CloudWatch Logs filter-pattern syntax, not a regex.",
+            "description": "The NEWEST log lines for an environment, from CloudWatch Logs or EB's own tail. NOT REDACTED: log lines are free text and this tool returns them verbatim, so anything an application logged — tokens, connection strings, customer data — reaches the client. ebman's redaction is namespace-and-key based (`get_option_settings`, `drift`, `audit_log`) and cannot apply here; use `filter` to narrow what you pull rather than relying on it being scrubbed. CAVEATS: returns the newest in the window, not the oldest — `FilterLogEvents` itself returns matches oldest-first, so a naive query answers \"is this still running?\" with lines from hours ago and looks plausible doing it. If `complete` is false the SCAN stopped early (a page cap, or 20s of reading) and what you have is the OLDEST part of the window: narrow `since_minutes` or name one `log_group` rather than trusting the result. `complete` is about the scan, NOT about the result — `truncated_by_limit` is the other half, and says the window held more than `limit` so you have the newest slice of a larger set. Both can be true at once: a complete scan of two hours returning the newest 5 of thousands is `complete: true, truncated_by_limit: true`, and reading the first without the second gives you \"that is all there was\". When `complete` is FALSE and `truncated_by_limit` is true, what you hold is the newest slice of the OLDEST scanned prefix — a middle slice, not the newest overall; narrow the window before reading anything into the ordering. `log_group` defaults to the environment's own groups (`/aws/elasticbeanstalk/<env>/…`). `source` says where the lines came from: `cloudwatch`, or `eb_tail` when the env streams no logs — then ebman asks EB for its own tail of each instance (RequestEnvironmentInfo, which uploads a sample to EB's S3 bucket; it changes nothing on the env), waiting up to 8s for a sample and 15s for the fetch; those lines have no timestamp, `group` is the log file and `stream` the instance, `since_minutes` does not apply, `filter` is a plain substring and `limit` is per instance. `filter` is CloudWatch Logs filter-pattern syntax, not a regex.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -588,6 +588,11 @@ const _: () = assert!(PLAN_LINT_SECS * 2 < TOOL_TIMEOUT_SECS);
 const REGION_TIMEOUT_SECS: u64 = 25;
 const _: () = assert!(REGION_TIMEOUT_SECS < TOOL_TIMEOUT_SECS);
 
+/// How long `recent_logs` may spend reading log groups, leaving the
+/// rest of the call's limit for the group lookup and the reply.
+const LOG_SCAN_SECS: u64 = 20;
+const _: () = assert!(LOG_SCAN_SECS + 5 <= TOOL_TIMEOUT_SECS);
+
 /// The region demo's fleet lives in.
 const DEMO_REGION: &str = "us-east-1";
 
@@ -857,10 +862,9 @@ fn render_events_json(events: &[aws::Event]) -> String {
 /// Cap how many log groups one `recent_logs` call walks, and say
 /// whether anything was dropped.
 ///
-/// Bounded like the drift and lint fan-outs, for the same reason: the
-/// loop is sequential and each group costs up to 20 paged calls, so an
-/// env with many groups walks past the 30s tool timeout and the client
-/// sees a dead tool rather than a partial answer.
+/// Bounded like the drift and lint fan-outs: each group costs up to 20
+/// paged calls, and the groups are read at once against the account's
+/// CloudWatch Logs request rate.
 ///
 /// A truncated group list makes the answer incomplete, because the
 /// dropped groups might hold the newest lines — the same instruction
@@ -2157,21 +2161,26 @@ impl Server {
 
         let since_ms = (chrono::Utc::now() - chrono::Duration::minutes(since_minutes as i64))
             .timestamp_millis();
-        // Bounded like the drift and lint fan-outs, and for the same
-        // reason: this loop is sequential and each group costs up to 20
-        // paged calls, so an env with many log groups walks straight
-        // past the 30s tool timeout and the client sees a dead tool
-        // rather than a partial answer. Truncating is reported, not
+        // Bounded like the drift and lint fan-outs: each group costs up
+        // to 20 paged calls, and the groups share the account's
+        // CloudWatch Logs request rate. Truncating is reported, not
         // hidden — `complete: false` already means "narrow the window",
         // and a dropped group is the same instruction.
         let (groups, mut complete) = cap_log_groups(groups, arg_str(args, "log_group").is_some());
+        // The groups are read together under one deadline, inside the
+        // call's own limit: walked one after another, seven groups over
+        // a day-long window died at the 30s limit with nothing to show.
+        // A group cut short by the deadline makes the answer incomplete.
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(LOG_SCAN_SECS);
+        let scans = futures::future::join_all(groups.iter().map(|g| {
+            client.fetch_latest_log_events(g, since_ms, limit, filter.as_deref(), deadline)
+        }))
+        .await;
         let mut events: Vec<(String, crate::aws::LogEvent)> = Vec::new();
         let mut truncated = false;
-        for g in &groups {
-            let (evs, done, cut) = client
-                .fetch_latest_log_events(g, since_ms, limit, filter.as_deref())
-                .await
-                .map_err(|e| tool_error(&profile, "fetch_latest_log_events", &e.to_string()))?;
+        for (g, scan) in groups.iter().zip(scans) {
+            let (evs, done, cut) =
+                scan.map_err(|e| tool_error(&profile, "fetch_latest_log_events", &e.to_string()))?;
             // One incomplete group makes the whole answer incomplete —
             // a consumer cannot act on "some of this is the oldest part
             // of the window" per group.

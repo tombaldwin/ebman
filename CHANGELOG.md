@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **MCP `recent_logs` returns what it has instead of timing out.** Over
+  a wide window, an env's log groups were read one after another with
+  only a page cap to stop them, so the call ran past the client's 30s
+  tool limit and came back with nothing. The groups are now read
+  together and the scan stops after 20s, answering with the rows it
+  found and `complete: false`.
+
 ## [0.50.0] - 2026-11-13
 
 ### Added

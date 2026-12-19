@@ -260,12 +260,19 @@ impl AwsClient {
     /// partial result at the same time — five newest rows out of
     /// thousands — and reporting only the first reads as "that is all
     /// there was".
+    ///
+    /// `deadline` ends the walk the same way the page cap does: a page
+    /// still in flight when it passes is dropped and the scan reports
+    /// incomplete. Without it a wide window over a busy group walked
+    /// past the MCP client's 30s tool limit, and the caller got a dead
+    /// tool instead of the partial answer `complete: false` exists for.
     pub(crate) async fn fetch_latest_log_events(
         &self,
         log_group: &str,
         since_ms: i64,
         want: usize,
         filter_pattern: Option<&str>,
+        deadline: tokio::time::Instant,
     ) -> Result<(Vec<LogEvent>, bool, bool)> {
         // Deliberately higher than the tail's per-poll cap: a tail is
         // called again in 15 seconds, this is called once and must not
@@ -296,7 +303,19 @@ impl AwsClient {
             if let Some(t) = next_token.take() {
                 req = req.next_token(t);
             }
-            let resp = req.send().await.aws_ctx("FilterLogEvents failed")?;
+            // Checked before sending as well as while waiting: a timeout
+            // polls its future once before looking at the clock, so a
+            // page that answers at once would otherwise carry the walk
+            // past the deadline page after page.
+            if tokio::time::Instant::now() >= deadline {
+                complete = false;
+                break;
+            }
+            let Ok(sent) = tokio::time::timeout_at(deadline, req.send()).await else {
+                complete = false;
+                break;
+            };
+            let resp = sent.aws_ctx("FilterLogEvents failed")?;
             for e in resp.events.unwrap_or_default() {
                 seen += 1;
                 keep_newest(

@@ -217,7 +217,7 @@ async fn a_complete_scan_still_reports_truncation_by_limit() {
     let client = client_with_cw_logs(mock_client!(aws_sdk_cloudwatchlogs, [&rule]));
 
     let (events, complete, truncated) = client
-        .fetch_latest_log_events("/aws/eb/env", 0, 2, None)
+        .fetch_latest_log_events("/aws/eb/env", 0, 2, None, far_deadline())
         .await
         .expect("fetch");
 
@@ -527,7 +527,7 @@ async fn latest_log_events_returns_the_newest_across_pages() {
     let client = client_with_cw_logs(cw_logs);
 
     let (events, complete, _truncated) = client
-        .fetch_latest_log_events("/aws/eb/env", 0, 2, None)
+        .fetch_latest_log_events("/aws/eb/env", 0, 2, None, far_deadline())
         .await
         .expect("ok");
 
@@ -584,7 +584,7 @@ async fn a_truncated_window_reports_incomplete() {
     let client = client_with_cw_logs(cw_logs);
 
     let (events, complete, _truncated) = client
-        .fetch_latest_log_events("/aws/eb/env", 0, 10, None)
+        .fetch_latest_log_events("/aws/eb/env", 0, 10, None, far_deadline())
         .await
         .expect("ok");
     assert!(
@@ -613,8 +613,57 @@ async fn the_log_filter_pattern_reaches_the_request() {
     // The mock only matches when the pattern is present, so this
     // resolving at all is the assertion.
     let (events, _, _) = client
-        .fetch_latest_log_events("/aws/eb/env", 0, 10, Some("ERROR"))
+        .fetch_latest_log_events("/aws/eb/env", 0, 10, Some("ERROR"), far_deadline())
         .await
         .expect("the request must carry filter_pattern=ERROR");
     assert!(events.is_empty());
+}
+
+/// A deadline no test reaches, for the scans that are not about it.
+fn far_deadline() -> tokio::time::Instant {
+    tokio::time::Instant::now() + std::time::Duration::from_secs(3600)
+}
+
+/// A scan that runs out of time reports incomplete.
+///
+/// The field report: three `recent_logs` calls over a 25-hour window
+/// all died at the client's 30s tool limit with no rows, because
+/// nothing but the page cap bounded the walk. The deadline here is
+/// already past, so the first page is never waited for; the mock
+/// would have finished the window in one page, so `complete` can only
+/// be false because the deadline ended the scan.
+#[tokio::test]
+async fn a_scan_past_its_deadline_reports_incomplete() {
+    use aws_sdk_cloudwatchlogs::operation::filter_log_events::FilterLogEventsOutput;
+    use aws_sdk_cloudwatchlogs::types::FilteredLogEvent;
+
+    let whole_window = aws_smithy_mocks::mock!(CwLogsClient::filter_log_events).then_output(|| {
+        FilterLogEventsOutput::builder()
+            .events(
+                FilteredLogEvent::builder()
+                    .timestamp(1_000)
+                    .log_stream_name("i-abc")
+                    .message("line")
+                    .build(),
+            )
+            .build()
+    });
+    let cw_logs = aws_smithy_mocks::mock_client!(
+        aws_sdk_cloudwatchlogs,
+        aws_smithy_mocks::RuleMode::MatchAny,
+        [&whole_window]
+    );
+    let client = client_with_cw_logs(cw_logs);
+
+    let past = tokio::time::Instant::now() - std::time::Duration::from_secs(1);
+    let (events, complete, _truncated) = client
+        .fetch_latest_log_events("/aws/eb/env", 0, 10, None, past)
+        .await
+        .expect("running out of time is an answer, not an error");
+    assert!(
+        !complete,
+        "the deadline passed before the window was read, so the caller \
+         must be told to narrow it"
+    );
+    assert!(events.is_empty(), "and no page was waited for");
 }
