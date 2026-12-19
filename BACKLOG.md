@@ -38,6 +38,20 @@ Tier definitions:
 
 #### Refactors and test hygiene
 
+- [ ] **Thirteen surviving mutants in three MCP functions, off any
+  recent diff.** *(Test hygiene; found 2026-12-19 by a whole-function
+  run during the jiff migration.)* The per-push check judges changed
+  lines only, so these were never judged:
+  - `tool_recent_logs` (`src/cli/mcp/tools.rs`): the `complete &=`,
+    `truncated |=` and `events.len() > limit` merge lines. It is
+    AWS-only, so it needs a mocked-CloudWatch Logs harness for the MCP
+    server.
+  - `tool_list_versions`: two `==` comparisons.
+  - `resolve_plan_details` (`src/cli/mcp/writes.rs`): one `>`, one
+    `||`, and a `&&` with its two `==` operands.
+  Each needs a test that fails under it. An exclusion is the
+  maintainer's call.
+
 - [ ] **An undo whose delete's role session expired loses the message.**
   *(Tier 5, ruling needed; from the 2026-11-02 slices 3-5 review.)* The
   undo window runs on a monotonic clock that stops in sleep; the 900s
