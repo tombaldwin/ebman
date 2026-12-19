@@ -1204,3 +1204,41 @@ async fn the_why_overlay_names_the_dead_lettered_task() {
          as a retry count:\n{out}"
     );
 }
+
+/// Confirming a deploy arms each watcher with its own deadline:
+/// `--auto-rollback 3m` is three minutes after arming, `--wait-for-green
+/// 5m` five. The modal test above stops at the flags; this one follows
+/// them through the dispatch.
+#[tokio::test]
+async fn a_confirmed_deploy_arms_each_watcher_for_its_own_window() {
+    let mut app = test_app();
+    let mut env = mk_env("prod", "shop", "Web", "Green");
+    env.version_label = "build-899".into();
+    app.environments = vec![env];
+    app.rebuild_view();
+    app.table_state.select(Some(0));
+    app.execute_command("deploy build-900 --wait-for-green 5m --auto-rollback 3m");
+    let Some(ActionFlow::Confirm(modal)) = app.action_flow.take() else {
+        panic!("no confirm modal: {:?}", app.error_message);
+    };
+    app.spawn_action(modal);
+
+    let watchdog = app
+        .armed_watchdogs
+        .values()
+        .next()
+        .unwrap_or_else(|| panic!("no auto-rollback armed: {:?}", app.error_message));
+    assert_eq!(
+        watchdog.deadline_at - watchdog.armed_at,
+        jiff::SignedDuration::from_mins(3)
+    );
+    let watching = app
+        .watching_deploys
+        .values()
+        .next()
+        .unwrap_or_else(|| panic!("no wait-for-green armed: {:?}", app.error_message));
+    assert_eq!(
+        watching.deadline_at - watching.armed_at,
+        jiff::SignedDuration::from_mins(5)
+    );
+}

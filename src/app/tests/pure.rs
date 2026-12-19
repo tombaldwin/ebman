@@ -2036,3 +2036,12 @@ fn a_redrive_needs_a_worker_both_queues_and_messages_to_start() {
         "unknown depth is not empty"
     );
 }
+
+#[test]
+fn a_log_tail_opens_on_the_last_five_minutes() {
+    let now = jiff::Timestamp::constant(1_779_876_000, 0);
+    assert_eq!(
+        crate::app::spawn_tail::first_tail_since_ms(now),
+        1_779_876_000_000 - 300_000
+    );
+}

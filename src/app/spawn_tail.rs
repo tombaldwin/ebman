@@ -136,9 +136,7 @@ impl App {
                     }
                 },
             };
-            // First batch: fetch the last 5 minutes so the overlay isn't
-            // empty on open.
-            let mut since_ms = jiff::Timestamp::now().as_millisecond() - 5 * 60 * 1000;
+            let mut since_ms = first_tail_since_ms(jiff::Timestamp::now());
             // Send an "opening" message that tells the App handler what log
             // group resolved + replaces the overlay with a real LogTail.
             let _ = tx.send(AppMsg::LogTailOpened {
@@ -327,4 +325,11 @@ impl App {
             self.current_overlay = None;
         }
     }
+}
+
+/// Where a log tail's first batch starts: five minutes back, so the
+/// overlay opens with something in it rather than waiting for the next
+/// line to be written.
+pub(crate) fn first_tail_since_ms(now: jiff::Timestamp) -> i64 {
+    (now - jiff::SignedDuration::from_mins(5)).as_millisecond()
 }
