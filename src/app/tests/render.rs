@@ -1420,8 +1420,12 @@ async fn a_stale_build_is_flagged_and_a_fresh_one_is_not() {
     // Fresh: no nudge. Guarding the false-positive direction matters
     // more than usual here — a permanent "your build is old" pill on a
     // build installed yesterday is the fastest way to teach someone to
-    // ignore the header.
-    app.release_date = Some("2026-08-20");
+    // ignore the header. A week before today rather than a fixed date:
+    // the fixed one went stale itself once the calendar passed it.
+    let week_old = (chrono::Utc::now() - chrono::Duration::days(7))
+        .format("%Y-%m-%d")
+        .to_string();
+    app.release_date = Some(Box::leak(week_old.into_boxed_str()));
     app.rebuild_view();
     let fresh = render(&mut app, 300, 24);
     assert!(
