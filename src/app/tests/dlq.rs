@@ -1348,3 +1348,56 @@ async fn enter_on_a_dlq_message_opens_its_detail() {
          ─ body ─\npoison\n\nesc / q to close"
     );
 }
+
+/// Enter on the replay prompt: a spec it cannot read keeps the prompt
+/// open and says what it takes; a window nothing falls in says so; a
+/// spec that matches closes the prompt and hands the batch on.
+#[tokio::test]
+async fn the_replay_prompt_resolves_its_spec_on_enter() {
+    let typed = |spec: &str| {
+        let mut app = test_app();
+        let mut dlq = open_dlq_state("api-prod");
+        dlq.viewing = crate::app::QueueView::Dlq;
+        for m in &mut dlq.messages {
+            m.sent_at = None;
+        }
+        app.dlq = Some(dlq);
+        app.mode = crate::app::Mode::Dlq;
+        press(&mut app, KeyCode::Char('R'), KeyModifiers::NONE);
+        for c in spec.chars() {
+            press(&mut app, KeyCode::Char(c), KeyModifiers::NONE);
+        }
+        press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+        app
+    };
+    let prompt_open = |app: &App| app.dlq.as_ref().unwrap().replay_input.is_some();
+
+    let app = typed("soon");
+    assert!(prompt_open(&app), "an unreadable spec keeps the prompt");
+    assert!(
+        app.dlq
+            .as_ref()
+            .unwrap()
+            .error
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("replay: type"),
+        "{:?}",
+        app.dlq.as_ref().unwrap().error
+    );
+
+    // No message has a sent time, so no window can hold one.
+    let app = typed("1h");
+    assert!(!prompt_open(&app));
+    assert_eq!(
+        app.error_message.as_deref(),
+        Some("replay: no messages match")
+    );
+
+    let app = typed("all");
+    assert!(!prompt_open(&app), "a matching spec closes the prompt");
+    assert_ne!(
+        app.error_message.as_deref(),
+        Some("replay: no messages match")
+    );
+}

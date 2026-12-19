@@ -3938,3 +3938,45 @@ async fn a_drilled_event_shows_its_time_without_the_zone_name() {
     );
     assert!(!first.contains('['), "no bracketed zone name: {first:?}");
 }
+
+/// `i` on an instance: its details as a text overlay, launch time in
+/// UTC with its age, then causes and keys.
+#[tokio::test]
+async fn the_instance_info_overlay_lists_the_selected_instance() {
+    let mut app = detail_on("api-prod");
+    let launched = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(3);
+    {
+        let d = app.detail.as_mut().expect("detail open");
+        d.instances = vec![crate::aws::Instance {
+            id: "i-0abc".into(),
+            health: "Severe".into(),
+            color: "Red".into(),
+            causes: vec!["100% of requests failing".into()],
+            instance_type: "t3.small".into(),
+            availability_zone: "eu-west-2a".into(),
+            launched_at: Some(launched),
+            app_stats: None,
+        }];
+        d.instances_cursor = 0;
+    }
+    app.open_instance_info_overlay();
+    let Some(Overlay::TextDump { title, body }) = &app.current_overlay else {
+        panic!("no instance overlay");
+    };
+    assert_eq!(title, "instance — i-0abc");
+    let launched_line = format!(
+        "Launched          {}  (up 3h)\n",
+        launched.strftime("%Y-%m-%d %H:%M UTC")
+    );
+    assert!(
+        body.starts_with(&format!(
+            "Instance ID       i-0abc\n\
+             Type              t3.small\n\
+             Availability zone eu-west-2a\n\
+             Health            Severe (Red)\n\
+             {launched_line}\n\
+             Causes:\n  • 100% of requests failing\n"
+        )),
+        "{body}"
+    );
+}
