@@ -313,31 +313,54 @@ fn flatten_err_passes_unknown_through_unchanged() {
 #[test]
 fn traffic_warning_flags_updating() {
     let e = fake_env_with("prod", "Updating", "Yellow", Some(20));
-    assert!(crate::app::compute_traffic_warning(&e)
-        .unwrap()
-        .contains("ACTIVE DEPLOY"));
+    assert!(
+        crate::app::compute_traffic_warning(&e, jiff::Timestamp::now())
+            .unwrap()
+            .contains("ACTIVE DEPLOY")
+    );
 }
 
 #[test]
 fn traffic_warning_flags_recent_change() {
     let e = fake_env_with("prod", "Ready", "Green", Some(2));
-    assert!(crate::app::compute_traffic_warning(&e)
-        .unwrap()
-        .contains("RECENT CHANGE"));
+    assert!(
+        crate::app::compute_traffic_warning(&e, jiff::Timestamp::now())
+            .unwrap()
+            .contains("RECENT CHANGE")
+    );
 }
 
 #[test]
 fn traffic_warning_silent_on_quiet_env() {
     let e = fake_env_with("prod", "Ready", "Green", Some(60));
-    assert!(crate::app::compute_traffic_warning(&e).is_none());
+    assert!(crate::app::compute_traffic_warning(&e, jiff::Timestamp::now()).is_none());
+}
+
+/// The recent-change window is the five minutes before `now`: at
+/// exactly five it is over, a second inside it still warns, and an
+/// update stamped after `now` (clock skew) is not "recent".
+#[test]
+fn traffic_warning_recent_change_window_edges() {
+    let now = jiff::Timestamp::constant(1_779_876_000, 0);
+    let at = |secs_ago: i64| {
+        let mut e = fake_env_with("prod", "Ready", "Green", None);
+        e.updated = Some(now - jiff::SignedDuration::from_secs(secs_ago));
+        crate::app::compute_traffic_warning(&e, now)
+    };
+    assert_eq!(at(299).as_deref(), Some("RECENT CHANGE: updated 299s ago"));
+    assert_eq!(at(0).as_deref(), Some("RECENT CHANGE: updated 0s ago"));
+    assert_eq!(at(300), None, "five minutes ago is outside the window");
+    assert_eq!(at(-1), None, "an update in the future is not recent");
 }
 
 #[test]
 fn traffic_warning_flags_red_health() {
     let e = fake_env_with("prod", "Ready", "Red", Some(120));
-    assert!(crate::app::compute_traffic_warning(&e)
-        .unwrap()
-        .contains("Red"));
+    assert!(
+        crate::app::compute_traffic_warning(&e, jiff::Timestamp::now())
+            .unwrap()
+            .contains("Red")
+    );
 }
 
 #[test]

@@ -2331,8 +2331,9 @@ async fn collect_tail_logs(
 /// at action-open time and returns a one-line warning when something
 /// noteworthy is in progress (mid-deploy, recently updated, currently in
 /// Updating / Terminating). `None` for envs that look quiet. Pure function so
-/// the rule set can be pinned down with unit tests.
-pub(crate) fn compute_traffic_warning(env: &Environment) -> Option<String> {
+/// the rule set can be pinned down with unit tests, `now` included: read
+/// inside, the five-minute boundary could not be tested.
+pub(crate) fn compute_traffic_warning(env: &Environment, now: jiff::Timestamp) -> Option<String> {
     let status_lower = env.status.to_lowercase();
     if status_lower.contains("updating") || status_lower.contains("launching") {
         return Some(format!("ACTIVE DEPLOY: status={}", env.status));
@@ -2341,7 +2342,7 @@ pub(crate) fn compute_traffic_warning(env: &Environment) -> Option<String> {
         return Some(format!("env is {} already", env.status));
     }
     if let Some(updated) = env.updated {
-        let dur = jiff::Timestamp::now().duration_since(updated);
+        let dur = now.duration_since(updated);
         if dur >= jiff::SignedDuration::ZERO && dur < jiff::SignedDuration::from_mins(5) {
             return Some(format!(
                 "RECENT CHANGE: updated {}s ago",

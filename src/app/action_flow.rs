@@ -206,7 +206,7 @@ impl App {
                     }
                     let warning = self
                         .env_by_key(&EnvKey::new(source_region.clone(), source.clone()))
-                        .and_then(compute_traffic_warning);
+                        .and_then(|env| compute_traffic_warning(env, jiff::Timestamp::now()));
                     self.action_flow = Some(ActionFlow::Confirm(ConfirmModal {
                         params: ParameterisedAction {
                             swap_with: Some(target),
@@ -387,7 +387,7 @@ impl App {
                     target_region: self.region_for(&env),
                     typed: TextInput::new(),
                     kind: ConfirmKind::TypeName,
-                    traffic_warning: compute_traffic_warning(&env),
+                    traffic_warning: compute_traffic_warning(&env, jiff::Timestamp::now()),
                     preflight: Preflight::default(),
                 }));
                 if wants_preflight {
@@ -447,7 +447,7 @@ impl App {
                     target_region: self.region_for(&env),
                     typed: TextInput::new(),
                     kind: ConfirmKind::YesNo,
-                    traffic_warning: compute_traffic_warning(&env),
+                    traffic_warning: compute_traffic_warning(&env, jiff::Timestamp::now()),
                     preflight: Preflight::default(),
                 }));
             }
@@ -593,7 +593,7 @@ impl App {
             traffic_warning: if action == Action::SsmRun {
                 None
             } else {
-                compute_traffic_warning(&env)
+                compute_traffic_warning(&env, jiff::Timestamp::now())
             },
             preflight: Preflight::default(),
         };
