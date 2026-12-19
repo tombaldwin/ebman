@@ -1081,10 +1081,10 @@ pub(super) fn why_overlay_title(env_name: &str, health: &str) -> String {
 }
 
 /// Formatted detail text for a `:why` event drill (Enter on an event).
-pub(super) fn format_why_event(e: &crate::aws::Event) -> String {
+pub(super) fn format_why_event(e: &crate::aws::Event, tz: &jiff::tz::TimeZone) -> String {
     let when =
         e.at.map(|t| {
-            t.to_zoned_datetime(jiff::tz::TimeZone::system())
+            t.to_zoned_datetime(tz.clone())
                 .strftime("%Y-%m-%d %H:%M:%S %Z")
                 .to_string()
         })
@@ -1120,11 +1120,11 @@ pub(super) fn format_why_instance(i: &crate::aws::Instance) -> String {
 }
 
 /// Formatted detail text for a `:why` deploy drill.
-pub(super) fn format_why_deploy(v: &crate::aws::AppVersion) -> String {
+pub(super) fn format_why_deploy(v: &crate::aws::AppVersion, tz: &jiff::tz::TimeZone) -> String {
     let when = v
         .created
         .map(|t| {
-            t.to_zoned_datetime(jiff::tz::TimeZone::system())
+            t.to_zoned_datetime(tz.clone())
                 .strftime("%Y-%m-%d %H:%M:%S %Z")
                 .to_string()
         })
@@ -1205,6 +1205,7 @@ pub(super) fn why_health_lines(
 }
 
 pub(super) fn draw_why_red_overlay(f: &mut Frame, area: Rect, app: &mut App) {
+    let tz = app.local_tz.clone();
     let Some(crate::app::Overlay::WhyRed {
         env_name,
         region,
@@ -1334,14 +1335,14 @@ pub(super) fn draw_why_red_overlay(f: &mut Frame, area: Rect, app: &mut App) {
                 for e in recent {
                     let when =
                         e.at.map(|t| {
-                            t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                            t.to_zoned_datetime(tz.clone())
                                 .strftime("%H:%M")
                                 .to_string()
                         })
                         .unwrap_or_else(|| "??:??".into());
                     let sev_style = crate::ui::event_severity_style(&e.severity, theme);
                     items.push((
-                        crate::app::WhyItem::Describe(format_why_event(e)),
+                        crate::app::WhyItem::Describe(format_why_event(e, &tz)),
                         lines.len(),
                     ));
                     lines.push(Line::from(vec![
@@ -1636,7 +1637,7 @@ pub(super) fn draw_why_red_overlay(f: &mut Frame, area: Rect, app: &mut App) {
                         ));
                     }
                     items.push((
-                        crate::app::WhyItem::Describe(format_why_deploy(v)),
+                        crate::app::WhyItem::Describe(format_why_deploy(v, &tz)),
                         lines.len(),
                     ));
                     lines.push(Line::from(spans));

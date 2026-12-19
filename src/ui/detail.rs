@@ -149,6 +149,7 @@ pub(super) fn draw_detail(f: &mut Frame, area: Rect, app: &mut App) {
                 detail,
                 &app.theme,
                 app.event_panel.time_format,
+                &app.local_tz,
             ));
         }
         DetailTab::Instances => draw_detail_instances(f, body_area, detail, &app.theme),
@@ -156,15 +157,7 @@ pub(super) fn draw_detail(f: &mut Frame, area: Rect, app: &mut App) {
         DetailTab::Queue => draw_detail_queue(f, body_area, detail, app.view.redact, &app.theme),
         DetailTab::Logs => draw_detail_logs(f, body_area, detail, &app.theme),
         DetailTab::Config => {
-            config_scroll = Some(draw_detail_config(
-                f,
-                body_area,
-                env,
-                detail,
-                app.view.redact,
-                &app.cfg.required_tags,
-                &app.theme,
-            ));
+            config_scroll = Some(draw_detail_config(f, body_area, env, detail, app));
         }
     }
     // Snapshot the fields the footer block needs before we drop the immutable
@@ -595,7 +588,7 @@ pub(super) fn draw_detail_health(
             for (idx, e) in recent {
                 let when =
                     e.at.map(|t| {
-                        t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                        t.to_zoned_datetime(app.local_tz.clone())
                             .strftime("%H:%M")
                             .to_string()
                     })
@@ -854,6 +847,7 @@ pub(super) fn draw_detail_events(
     detail: &crate::app::DetailState,
     theme: &Theme,
     time_format: crate::app::EventTimeFormat,
+    tz: &jiff::tz::TimeZone,
 ) -> u16 {
     let now = jiff::Timestamp::now();
     // Severity + time-window filter. Indices map back to the source
@@ -1002,7 +996,7 @@ pub(super) fn draw_detail_events(
         .iter()
         .map(|&i| {
             let e = &detail.events[i];
-            let when = format_event_time(e.at, time_format, now);
+            let when = format_event_time(e.at, time_format, now, tz);
             let matches = re.is_some_and(|r| r.is_match(&e.message));
             let msg_style = if matches {
                 // Theme-derived highlight — the pill fix's pattern
@@ -1864,17 +1858,19 @@ pub(super) fn draw_detail_config(
     area: Rect,
     env: &crate::aws::Environment,
     detail: &crate::app::DetailState,
-    redact_on: bool,
-    required_tags: &[String],
-    theme: &Theme,
+    app: &App,
 ) -> u16 {
+    let theme = &app.theme;
+    let redact_on = app.view.redact;
+    let required_tags = &app.cfg.required_tags;
+    let tz = &app.local_tz;
     let block =
         titled_block(&theme.chrome(), "Config", true, theme.title).padding(Padding::horizontal(2));
 
     let updated = env
         .updated
         .map(|u| {
-            u.to_zoned_datetime(jiff::tz::TimeZone::system())
+            u.to_zoned_datetime(tz.clone())
                 .strftime("%Y-%m-%d %H:%M:%S %Z")
                 .to_string()
         })

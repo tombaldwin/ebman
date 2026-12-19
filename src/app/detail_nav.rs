@@ -143,7 +143,7 @@ impl App {
                     // own Display appends the zone's IANA name in
                     // brackets, which is noise in a one-line header.
                     .map(|t| {
-                        t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                        t.to_zoned_datetime(self.local_tz.clone())
                             .strftime("%Y-%m-%d %H:%M:%S %Z")
                             .to_string()
                     })

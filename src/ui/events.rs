@@ -74,7 +74,7 @@ pub(crate) fn draw_events(f: &mut Frame, area: Rect, app: &mut App) {
         .iter()
         .enumerate()
         .map(|(i, e)| {
-            let when = format_event_time(e.at, app.event_panel.time_format, now);
+            let when = format_event_time(e.at, app.event_panel.time_format, now, &app.local_tz);
             let sev_style = severity_style(&e.severity, &app.theme);
             let is_cursor = app.event_panel.cursor == Some(i);
             let marker = if is_cursor {
@@ -163,6 +163,7 @@ pub(crate) fn format_event_time(
     at: Option<jiff::Timestamp>,
     mode: crate::app::EventTimeFormat,
     now: jiff::Timestamp,
+    tz: &jiff::tz::TimeZone,
 ) -> String {
     use crate::app::EventTimeFormat;
     let Some(t) = at else {
@@ -171,7 +172,7 @@ pub(crate) fn format_event_time(
     match mode {
         EventTimeFormat::Utc => t.strftime("%Y-%m-%d %H:%M:%SZ").to_string(),
         EventTimeFormat::Local => t
-            .to_zoned_datetime(jiff::tz::TimeZone::system())
+            .to_zoned_datetime(tz.clone())
             .strftime("%Y-%m-%d %H:%M:%S")
             .to_string(),
         EventTimeFormat::Age => humanize_age(now.duration_since(t)),

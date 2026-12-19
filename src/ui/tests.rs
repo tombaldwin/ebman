@@ -391,17 +391,23 @@ fn format_event_time_renders_each_mode() {
         .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .unwrap()
         .timestamp();
-    // UTC: full stamp with trailing Z.
+    // An hour east of UTC, so Local cannot pass by being UTC.
+    let tz = jiff::tz::TimeZone::fixed(jiff::tz::offset(1));
+    // UTC: full stamp with trailing Z, whatever the zone.
     assert_eq!(
-        format_event_time(Some(t), EventTimeFormat::Utc, now),
+        format_event_time(Some(t), EventTimeFormat::Utc, now, &tz),
         "2026-05-21 22:34:56Z"
     );
     // Age: 5 minutes elapsed.
-    assert_eq!(format_event_time(Some(t), EventTimeFormat::Age, now), "5m");
-    // Local: shape only (TZ-dependent) — assert length + no Z suffix.
-    let local = format_event_time(Some(t), EventTimeFormat::Local, now);
-    assert_eq!(local.len(), 19);
-    assert!(!local.ends_with('Z'));
+    assert_eq!(
+        format_event_time(Some(t), EventTimeFormat::Age, now, &tz),
+        "5m"
+    );
+    // Local: in the zone it is given, which the App looks up once.
+    assert_eq!(
+        format_event_time(Some(t), EventTimeFormat::Local, now, &tz),
+        "2026-05-21 23:34:56"
+    );
 }
 
 #[test]
@@ -413,7 +419,10 @@ fn format_event_time_handles_missing_timestamp() {
         EventTimeFormat::Local,
         EventTimeFormat::Age,
     ] {
-        assert_eq!(format_event_time(None, mode, now), "—");
+        assert_eq!(
+            format_event_time(None, mode, now, &jiff::tz::TimeZone::UTC),
+            "—"
+        );
     }
 }
 

@@ -463,6 +463,14 @@ pub struct App {
     /// argument. The staleness pill is otherwise only reachable by
     /// waiting ninety days.
     pub(crate) release_date: Option<&'static str>,
+    /// The operator's time zone, for the views that show local time.
+    ///
+    /// Looked up once here, because the lookup reads `/etc/localtime`
+    /// and `TZ`: a render path must not touch the filesystem or the
+    /// environment (`.candor/policy`), and drawing calls this on every
+    /// frame. chrono's `Local` did the same read on every call; candor
+    /// did not model it, and it does model jiff's `TimeZone::system()`.
+    pub(crate) local_tz: jiff::tz::TimeZone,
     /// When `true`, `run()` exits and `main()` re-execs the binary so the
     /// user keeps their terminal session across a code change. Driven by
     /// `ControlOp::Reload` over the control socket.
@@ -1623,6 +1631,7 @@ impl App {
             why_items: Vec::new(),
             update_available: None,
             release_date: crate::ui::release_date(),
+            local_tz: jiff::tz::TimeZone::system(),
             reload_requested: false,
             pending_shell_target: None,
             pending_env_edit: None,
@@ -2042,7 +2051,7 @@ impl App {
         out.push_str("─────────────────────────────────\n\n");
         for (when, kind, text) in &self.message_log {
             let when = when
-                .to_zoned_datetime(jiff::tz::TimeZone::system())
+                .to_zoned_datetime(self.local_tz.clone())
                 .strftime("%H:%M:%S");
             let tag = match kind {
                 MsgKind::Info => "INFO",
@@ -2445,7 +2454,7 @@ impl App {
         let when = ev
             .at
             .map(|t| {
-                t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                t.to_zoned_datetime(self.local_tz.clone())
                     .strftime("%Y-%m-%d %H:%M:%S")
                     .to_string()
             })
