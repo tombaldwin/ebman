@@ -218,6 +218,24 @@ Tier definitions:
 
 #### Product, from the 2026-09-25 review
 
+- [ ] **`recent_logs` over a long window, after the 20s scan deadline.**
+  *(Tier 3; field report from a production fleet, 2026-12-19.)* The
+  timeout is fixed: the groups are read together and the scan stops at
+  20s with `complete: false`. Three suggestions from the same report
+  remain open. (a) When `complete` is false, give the time range
+  actually covered (`FilterLogEvents` is oldest-first, so the newest
+  timestamp read is how far the scan got) so the caller can narrow the
+  window precisely. (b) A `filter` with no `log_group` reads every
+  group, nginx/httpd access logs included, when the match is almost
+  always in the application log; whether to default to it, and how to
+  name "the application log" per platform, is a design call. (c) Logs
+  Insights (`StartQuery` / `GetQueryResults`) answered the same
+  searches in seconds where `FilterLogEvents` could not; a window past
+  a few hours could use it. It needs `logs:StartQuery` and
+  `logs:GetQueryResults`, which a role granting `FilterLogEvents` may
+  not, and has its own polling and per-GB cost, so it is a ruling,
+  not a fix.
+
 - [ ] **Decision: should a TUI rebuild render red?** MCP annotates
   `rebuild` destructive (`Verb::destructive` — it replaces every
   instance), while the TUI's `Action::confirm_in_red` deliberately
