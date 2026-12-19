@@ -6,10 +6,21 @@ use std::path::PathBuf;
 /// minutes" header chip we just take the longest still-valid one and assume
 /// that's roughly the one in use.
 fn cache_dir() -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"));
-    home.join(".aws").join("sso").join("cache")
+    // Tests get a per-process directory of their own, as with ebman's
+    // own config and cache: a test must never read the operator's SSO
+    // tokens, and with its own directory a test can put tokens there
+    // and read them back through the real function.
+    #[cfg(test)]
+    {
+        crate::util::test_or_home(".aws/sso/cache")
+    }
+    #[cfg(not(test))]
+    {
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/"));
+        home.join(".aws").join("sso").join("cache")
+    }
 }
 
 /// Latest still-valid `expiresAt` across the SSO cache, or `None` if there are
@@ -71,6 +82,39 @@ fn extract_expires_at(text: &str) -> Option<jiff::Timestamp> {
 #[cfg(test)]
 mod tests {
     use super::{extract_expires_at, is_access_token_blob};
+
+    /// The header chip's expiry: the latest unexpired ACCESS token in
+    /// the cache. The registration blob and the non-JSON file would win
+    /// if their rules were dropped; the expired token only matters once
+    /// it is all that is left, which is the second half.
+    #[test]
+    fn the_session_expiry_is_the_latest_live_access_token() {
+        let dir = super::cache_dir();
+        let write = |name: &str, body: &str| {
+            std::fs::write(dir.join(name), body).expect("write a test token");
+        };
+        let token = |at: &str| format!(r#"{{"accessToken":"t","expiresAt":"{at}"}}"#);
+        write("a-live.json", &token("2099-01-01T00:00:00Z"));
+        write("b-later-live.json", &token("2099-06-01T00:00:00Z"));
+        write("c-expired.json", &token("2001-01-01T00:00:00Z"));
+        // Later than both live tokens, and not an access token.
+        write(
+            "d-registration.json",
+            r#"{"clientId":"c","clientSecret":"s","expiresAt":"2099-12-01T00:00:00Z"}"#,
+        );
+        // Later still, and not a .json file.
+        write("e-notes.txt", &token("2099-12-31T00:00:00Z"));
+        assert_eq!(
+            super::latest_session_expiry().map(crate::util::rfc3339),
+            Some("2099-06-01T00:00:00+00:00".to_string())
+        );
+
+        // Every token expired: no session, not the expired one's time.
+        for live in ["a-live.json", "b-later-live.json"] {
+            std::fs::remove_file(dir.join(live)).expect("remove a test token");
+        }
+        assert_eq!(super::latest_session_expiry(), None);
+    }
 
     #[test]
     fn registration_blobs_are_not_session_expiry() {

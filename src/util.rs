@@ -93,7 +93,7 @@ pub(crate) fn config_dir() -> PathBuf {
 
 /// A per-process directory under `$TMPDIR` for tests, the real
 /// `$HOME`-relative path otherwise.
-fn test_or_home(suffix: &str) -> PathBuf {
+pub(crate) fn test_or_home(suffix: &str) -> PathBuf {
     #[cfg(test)]
     {
         let mut p = std::env::temp_dir();
