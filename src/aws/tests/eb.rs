@@ -2170,3 +2170,111 @@ async fn a_tail_that_never_arrives_names_the_likelier_cause() {
     let err = run(skew).await;
     assert!(err.contains("clock"), "{err}");
 }
+
+/// Cloning snapshots the source into a transient template, creates the
+/// target from it, and deletes the template, whether or not the create
+/// succeeded: a failed clone leaves no `__ebman-clone-*` debris, and
+/// still reports the failure.
+#[tokio::test]
+async fn clone_env_builds_from_a_transient_template_and_always_removes_it() {
+    use aws_sdk_elasticbeanstalk::operation::create_environment::CreateEnvironmentError;
+    use aws_sdk_elasticbeanstalk::operation::describe_environments::DescribeEnvironmentsOutput;
+    use aws_sdk_elasticbeanstalk::types::EnvironmentDescription;
+
+    for create_fails in [false, true] {
+        let describe = mock!(Client::describe_environments)
+            .match_requests(|r| r.environment_names() == ["api-prod"])
+            .then_output(|| {
+                DescribeEnvironmentsOutput::builder()
+                    .environments(
+                        EnvironmentDescription::builder()
+                            .application_name("shop")
+                            .environment_id("e-abc123")
+                            .build(),
+                    )
+                    .build()
+            });
+        let template = mock!(Client::create_configuration_template)
+            .match_requests(|r| {
+                r.application_name() == Some("shop")
+                    && r.environment_id() == Some("e-abc123")
+                    && r.template_name()
+                        .is_some_and(|t| t.starts_with("__ebman-clone-api-copy-"))
+            })
+            .then_output(|| aws_sdk_elasticbeanstalk::operation::create_configuration_template::CreateConfigurationTemplateOutput::builder().build());
+        let create = mock!(Client::create_environment).match_requests(|r| {
+            r.application_name() == Some("shop")
+                && r.environment_name() == Some("api-copy")
+                && r.template_name()
+                    .is_some_and(|t| t.starts_with("__ebman-clone-api-copy-"))
+        });
+        let create = if create_fails {
+            create.then_error(|| {
+                CreateEnvironmentError::generic(
+                    aws_smithy_types::error::ErrorMetadata::builder()
+                        .code("TooManyEnvironmentsException")
+                        .message("limit reached")
+                        .build(),
+                )
+            })
+        } else {
+            create.then_output(|| aws_sdk_elasticbeanstalk::operation::create_environment::CreateEnvironmentOutput::builder().build())
+        };
+        let cleanup = mock!(Client::delete_configuration_template)
+            .match_requests(|r| {
+                r.application_name() == Some("shop")
+                    && r.template_name()
+                        .is_some_and(|t| t.starts_with("__ebman-clone-api-copy-"))
+            })
+            .then_output(|| aws_sdk_elasticbeanstalk::operation::delete_configuration_template::DeleteConfigurationTemplateOutput::builder().build());
+        let client = client_with_eb(mock_client!(
+            aws_sdk_elasticbeanstalk,
+            [&describe, &template, &create, &cleanup]
+        ));
+
+        let result = client.clone_env("api-prod", "api-copy").await;
+        assert_eq!(result.is_err(), create_fails, "{result:?}");
+        for (rule, what) in [
+            (&describe, "describe"),
+            (&template, "template"),
+            (&create, "create"),
+            (&cleanup, "cleanup"),
+        ] {
+            assert_eq!(rule.num_calls(), 1, "{what} (create fails: {create_fails})");
+        }
+    }
+}
+
+/// The applications list maps each field from DescribeApplications.
+#[tokio::test]
+async fn list_applications_maps_each_application() {
+    use aws_sdk_elasticbeanstalk::operation::describe_applications::DescribeApplicationsOutput;
+    use aws_sdk_elasticbeanstalk::types::ApplicationDescription;
+    let rule = mock!(Client::describe_applications).then_output(|| {
+        DescribeApplicationsOutput::builder()
+            .applications(
+                ApplicationDescription::builder()
+                    .application_name("shop")
+                    .description("the storefront")
+                    .date_created(aws_smithy_types::DateTime::from_secs(1_779_876_000))
+                    .versions("build-1")
+                    .versions("build-2")
+                    .configuration_templates("base")
+                    .build(),
+            )
+            .build()
+    });
+    let client = client_with_eb(mock_client!(aws_sdk_elasticbeanstalk, [&rule]));
+    let apps = client.list_applications().await.expect("list");
+    assert_eq!(apps.len(), 1);
+    let a = &apps[0];
+    assert_eq!(a.name, "shop");
+    assert_eq!(a.description, "the storefront");
+    assert_eq!(
+        a.date_created,
+        Some(jiff::Timestamp::constant(1_779_876_000, 0))
+    );
+    assert_eq!(a.date_updated, None);
+    assert_eq!(a.version_count, 2);
+    assert_eq!(a.templates, vec!["base".to_string()]);
+}
