@@ -101,30 +101,32 @@ fn format_age_buckets() {
     // ladder survived the mutation sweep as `<=`, because the old test
     // sampled the middle of each bucket (120s, 5h, 10d) where an
     // off-by-one at the edge is invisible.
-    let now = chrono::Utc::now();
-    let at = |d: chrono::Duration| crate::app::format_age(now, now - d);
-    use chrono::Duration as D;
+    let now = jiff::Timestamp::now();
+    let at = |d: jiff::SignedDuration| crate::app::format_age(now, now - d);
 
     for (d, want) in [
-        (D::seconds(0), "0s ago"),
-        (D::seconds(30), "30s ago"),
-        (D::seconds(59), "59s ago"),
-        (D::seconds(60), "1m ago"), // `secs < 60`
-        (D::seconds(3599), "59m ago"),
-        (D::seconds(3600), "1h ago"), // `mins < 60`
-        (D::hours(47), "47h ago"),
-        (D::hours(48), "2d ago"), // `hrs < 48`
-        (D::days(59), "59d ago"),
-        (D::days(60), "~2mo ago"), // `days < 60`
-        (D::days(90), "~3mo ago"), // `days / 30`, not `days % 30`
-        (D::days(719), "~23mo ago"),
-        (D::days(720), "~1y ago"), // `months < 24`
+        (jiff::SignedDuration::from_secs(0), "0s ago"),
+        (jiff::SignedDuration::from_secs(30), "30s ago"),
+        (jiff::SignedDuration::from_secs(59), "59s ago"),
+        (jiff::SignedDuration::from_secs(60), "1m ago"), // `secs < 60`
+        (jiff::SignedDuration::from_secs(3599), "59m ago"),
+        (jiff::SignedDuration::from_secs(3600), "1h ago"), // `mins < 60`
+        (jiff::SignedDuration::from_hours(47), "47h ago"),
+        (jiff::SignedDuration::from_hours(48), "2d ago"), // `hrs < 48`
+        (jiff::SignedDuration::from_hours(24 * 59), "59d ago"),
+        (jiff::SignedDuration::from_hours(24 * 60), "~2mo ago"), // `days < 60`
+        (jiff::SignedDuration::from_hours(24 * 90), "~3mo ago"), // `days / 30`, not `days % 30`
+        (jiff::SignedDuration::from_hours(24 * 719), "~23mo ago"),
+        (jiff::SignedDuration::from_hours(24 * 720), "~1y ago"), // `months < 24`
     ] {
         assert_eq!(at(d), want, "format_age at {d}");
     }
 
     // A future timestamp clamps rather than going negative.
-    assert_eq!(crate::app::format_age(now, now + D::hours(1)), "0s ago");
+    assert_eq!(
+        crate::app::format_age(now, now + jiff::SignedDuration::from_hours(1)),
+        "0s ago"
+    );
 }
 
 #[test]
@@ -438,8 +440,12 @@ fn build_lineage_collapses_consecutive_same_label_events() {
     // env update completed). `build_lineage` must collapse them
     // into one row carrying the full first→last span. Newest-first
     // input → newest-first output.
-    use chrono::TimeZone;
-    let ts = |y, mo, d, h, mi| chrono::Utc.with_ymd_and_hms(y, mo, d, h, mi, 0).unwrap();
+    let ts = |y, mo, d, h, mi| {
+        jiff::civil::datetime(y, mo, d, h, mi, 0, 0)
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
+    };
     let mk = |t, vl: &str| crate::aws::Event {
         at: Some(t),
         env: "e".into(),

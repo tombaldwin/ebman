@@ -37,8 +37,8 @@ impl App {
             .filter(|e| e.application == app.name)
             .map(|e| e.name.as_str())
             .collect();
-        let date_fmt = |dt: Option<chrono::DateTime<chrono::Utc>>| -> String {
-            dt.map(|t| t.format("%Y-%m-%d %H:%M UTC").to_string())
+        let date_fmt = |dt: Option<jiff::Timestamp>| -> String {
+            dt.map(|t| t.strftime("%Y-%m-%d %H:%M UTC").to_string())
                 .unwrap_or_else(|| "—".into())
         };
         let templates_block = if app.templates.is_empty() {

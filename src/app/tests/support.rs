@@ -17,7 +17,8 @@ pub(super) fn fake_env_with(
     health: &str,
     updated_minutes_ago: Option<i64>,
 ) -> Environment {
-    let updated = updated_minutes_ago.map(|m| chrono::Utc::now() - chrono::Duration::minutes(m));
+    let updated =
+        updated_minutes_ago.map(|m| jiff::Timestamp::now() - jiff::SignedDuration::from_mins(m));
     Environment {
         name: name.into(),
         application: "app".into(),
@@ -63,7 +64,7 @@ pub(super) fn empty_resources() -> crate::aws::EnvResources {
 
 pub(super) fn make_event(msg: &str) -> crate::aws::Event {
     crate::aws::Event {
-        at: Some(chrono::Utc::now()),
+        at: Some(jiff::Timestamp::now()),
         env: "poly-prod".into(),
         application: "poly".into(),
         message: msg.into(),
@@ -254,7 +255,7 @@ pub(super) fn mk_fleet_event(
     at_ms: i64,
 ) -> crate::aws::Event {
     crate::aws::Event {
-        at: chrono::DateTime::from_timestamp_millis(at_ms),
+        at: jiff::Timestamp::from_millisecond(at_ms).ok(),
         env: env.into(),
         application: "shop".into(),
         message: message.into(),

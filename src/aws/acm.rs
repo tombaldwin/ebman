@@ -16,7 +16,7 @@ pub(crate) struct AcmCert {
 pub(crate) struct CertStatus {
     pub arn: String,
     pub domain: String,
-    pub not_after: Option<DateTime<Utc>>,
+    pub not_after: Option<jiff::Timestamp>,
     /// Whole days until `not_after` when read; negative once expired.
     pub days_left: Option<i64>,
     /// `ISSUED`, `EXPIRED`, `REVOKED`, `PENDING_VALIDATION`, ...
@@ -85,8 +85,8 @@ fn is_acm_arn(arn: &str) -> bool {
 /// Whole days from `now` to `not_after`, rounded down: a certificate
 /// that expired an hour ago is at -1, not 0 ("expires in 0 days").
 /// Pure.
-pub(crate) fn days_until(not_after: DateTime<Utc>, now: DateTime<Utc>) -> i64 {
-    (not_after - now).num_seconds().div_euclid(86_400)
+pub(crate) fn days_until(not_after: jiff::Timestamp, now: jiff::Timestamp) -> i64 {
+    (not_after - now).as_secs().div_euclid(86_400)
 }
 
 impl AwsClient {
@@ -94,7 +94,7 @@ impl AwsClient {
     pub(crate) async fn describe_certificate(
         &self,
         arn: &str,
-        now: DateTime<Utc>,
+        now: jiff::Timestamp,
     ) -> Result<CertStatus> {
         let resp = self
             .acm()
@@ -108,7 +108,7 @@ impl AwsClient {
         })?;
         let not_after = c
             .not_after()
-            .and_then(|d| DateTime::from_timestamp(d.secs(), d.subsec_nanos()));
+            .and_then(|d| jiff::Timestamp::new(d.secs(), d.subsec_nanos() as i32).ok());
         Ok(CertStatus {
             arn: arn.to_string(),
             domain: c.domain_name().unwrap_or_default().to_string(),

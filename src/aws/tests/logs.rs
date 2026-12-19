@@ -36,7 +36,7 @@ fn parse_window_ms_rejects_malformed_input() {
     assert_eq!(super::parse_window_ms("hour"), None);
     // Overflow / absurd windows reject rather than wrap (the
     // wrapped value panicked in debug and silently filtered
-    // everything in release; chrono panics past ±262k years).
+    // everything in release; a Timestamp panics past ±9,999 years).
     assert_eq!(super::parse_window_ms("999999999999d"), None);
     assert_eq!(super::parse_window_ms("9999999999d"), None);
     assert_eq!(

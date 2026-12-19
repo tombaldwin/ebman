@@ -35,7 +35,7 @@ pub(crate) fn diff_envs(
     };
     let updated = |e: &Environment| {
         e.updated
-            .map(|u| u.to_rfc3339())
+            .map(crate::util::rfc3339)
             .unwrap_or_else(|| "—".into())
     };
     let mut rows: Vec<(&str, String, String)> = vec![

@@ -762,7 +762,7 @@ pub(crate) fn search_expression(
 }
 
 /// A timestamped value, as CloudWatch returns them.
-pub(crate) type Point = (chrono::DateTime<chrono::Utc>, f64);
+pub(crate) type Point = (jiff::Timestamp, f64);
 
 /// One `GetMetricData` result, before it is matched to a metric.
 #[derive(Debug, Clone, PartialEq)]
@@ -958,7 +958,7 @@ pub(crate) struct TopErrors {
     /// ERROR lines the fingerprint did not match: counted, not hidden.
     pub unmatched: u64,
     pub records_scanned: i64,
-    pub fetched_at: chrono::DateTime<chrono::Utc>,
+    pub fetched_at: jiff::Timestamp,
 }
 
 /// A spec's rows with no values, for demo mode: the tab (and the MCP
@@ -977,7 +977,7 @@ pub(crate) fn top_errors_from(
     log_group: String,
     rows: &[Vec<(String, String)>],
     records_scanned: i64,
-    fetched_at: chrono::DateTime<chrono::Utc>,
+    fetched_at: jiff::Timestamp,
 ) -> TopErrors {
     let mut out = TopErrors {
         log_group,
@@ -1481,7 +1481,7 @@ mod tests {
     }
 
     fn at(secs: i64, v: f64) -> Point {
-        (chrono::DateTime::from_timestamp(secs, 0).unwrap(), v)
+        (jiff::Timestamp::new(secs, 0).ok().unwrap(), v)
     }
 
     fn raw(id: &str, label: &str, points: &[(i64, f64)]) -> RawSeries {
@@ -1662,7 +1662,7 @@ mod tests {
 
     #[test]
     fn top_errors_rows_are_read_and_unmatched_lines_counted() {
-        let at = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+        let at = jiff::Timestamp::new(1_700_000_000, 0).ok().unwrap();
         let row = |fields: &[(&str, &str)]| -> Vec<(String, String)> {
             fields
                 .iter()
@@ -1701,7 +1701,7 @@ mod tests {
         // The unmatched group comes back from a query that is not cut to
         // the ten shown, so it is counted however many fingerprints there
         // are; the ones past ten are summarised, not dropped silently.
-        let at = chrono::DateTime::from_timestamp(0, 0).unwrap();
+        let at = jiff::Timestamp::new(0, 0).ok().unwrap();
         let mut rows: Vec<Vec<(String, String)>> = (1..=14)
             .map(|i| {
                 vec![

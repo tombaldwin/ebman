@@ -633,17 +633,17 @@ pub(crate) fn baseline_drift<'a>(
 /// than every 60s-plus-however-long-the-fleet-scan-took. A cycle that
 /// overran its interval sleeps zero and starts again immediately.
 ///
-/// Takes the elapsed time as a `chrono::Duration` so that the
+/// Takes the elapsed time as a `jiff::SignedDuration` so that the
 /// clock-going-backwards case is decided here rather than by an
 /// `unwrap_or_default()` at the call site: a negative elapsed means the
 /// wall clock moved under us (NTP step, suspend/resume), and the safe
 /// reading is "no time passed", i.e. sleep the whole interval.
 pub(crate) fn watch_sleep(
     interval_secs: u64,
-    cycle_elapsed: chrono::Duration,
+    cycle_elapsed: jiff::SignedDuration,
 ) -> std::time::Duration {
     std::time::Duration::from_secs(interval_secs)
-        .saturating_sub(cycle_elapsed.to_std().unwrap_or_default())
+        .saturating_sub(cycle_elapsed.try_into().unwrap_or_default())
 }
 
 /// Run one lint cycle: every region, every environment, the
@@ -684,7 +684,7 @@ pub(crate) async fn run_cycle<F, Fut>(
     // and a rollout between regions.
     freeze: &dyn Fn() -> Option<crate::freeze::FreezeMarker>,
     client_for: F,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> CycleReport
 where
     F: Fn(Option<String>) -> Fut,
@@ -1185,9 +1185,9 @@ where
     // AWS fetches run — the keypress was silently swallowed).
     tokio::pin!(stop);
     loop {
-        let cycle_started = chrono::Utc::now();
+        let cycle_started = jiff::Timestamp::now();
         if watch && !quiet && !json {
-            let _ = writeln!(out, "--- {} ---", cycle_started.to_rfc3339());
+            let _ = writeln!(out, "--- {} ---", crate::util::rfc3339(cycle_started));
         }
         let report = run_cycle(
             &regions,
@@ -1251,7 +1251,7 @@ where
                             regions[0].as_deref().unwrap_or("default")
                         },
                         detail: &webhook_summary(&report.issues),
-                        when: &cycle_started.to_rfc3339(),
+                        when: &crate::util::rfc3339(cycle_started),
                     });
                 }
                 last_webhook_identities = Some(identities);
@@ -1408,7 +1408,7 @@ where
                 // Interval is start-to-start: subtract the cycle's own
                 // duration so `--interval 60s` fires every ~60s, not
                 // 60s + however long the fleet scan took.
-                watch_sleep(interval_secs, chrono::Utc::now() - cycle_started),
+                watch_sleep(interval_secs, jiff::Timestamp::now() - cycle_started),
             ) => {}
         }
     }
@@ -1864,7 +1864,7 @@ mod tests {
             cname: "prod.example.com".into(),
             version_label: "b1".into(),
             arn: None,
-            updated: Some(chrono::Utc::now()),
+            updated: Some(jiff::Timestamp::now()),
             id: None,
             region: None,
         };
@@ -2333,7 +2333,7 @@ mod run_decision_tests {
 
     #[test]
     fn watch_sleep_subtracts_the_cycle_so_the_interval_is_start_to_start() {
-        let s = watch_sleep(60, chrono::Duration::seconds(20));
+        let s = watch_sleep(60, jiff::SignedDuration::from_secs(20));
         assert_eq!(
             s,
             std::time::Duration::from_secs(40),
@@ -2345,7 +2345,7 @@ mod run_decision_tests {
     fn watch_sleep_floors_at_zero_when_a_cycle_overruns_its_interval() {
         // A fleet scan slower than the interval must start the next
         // cycle immediately, not underflow.
-        let s = watch_sleep(30, chrono::Duration::seconds(45));
+        let s = watch_sleep(30, jiff::SignedDuration::from_secs(45));
         assert_eq!(s, std::time::Duration::ZERO);
     }
 
@@ -2355,7 +2355,7 @@ mod run_decision_tests {
         // `to_std()` fails on a negative duration and the fallback is a
         // full interval — the safe direction, since the alternative is a
         // hot loop hammering the AWS API.
-        let s = watch_sleep(60, chrono::Duration::seconds(-5));
+        let s = watch_sleep(60, jiff::SignedDuration::from_secs(-5));
         assert_eq!(s, std::time::Duration::from_secs(60));
     }
 
@@ -3094,14 +3094,15 @@ pub(crate) mod cycle_wiring {
         // EBL024's certificate, five days from expiry.
         let cert =
             aws_smithy_mocks::mock!(aws_sdk_acm::Client::describe_certificate).then_output(|| {
-                let in_5 =
-                    chrono::Utc::now() + chrono::Duration::days(5) + chrono::Duration::hours(1);
+                let in_5 = jiff::Timestamp::now()
+                    + jiff::SignedDuration::from_hours(24 * 5)
+                    + jiff::SignedDuration::from_hours(1);
                 aws_sdk_acm::operation::describe_certificate::DescribeCertificateOutput::builder()
                     .certificate(
                         aws_sdk_acm::types::CertificateDetail::builder()
                             .domain_name("poly.example.com")
                             .status(aws_sdk_acm::types::CertificateStatus::Issued)
-                            .not_after(aws_smithy_types::DateTime::from_secs(in_5.timestamp()))
+                            .not_after(aws_smithy_types::DateTime::from_secs(in_5.as_second()))
                             .build(),
                     )
                     .build()
@@ -3141,7 +3142,7 @@ pub(crate) mod cycle_wiring {
 
     /// A fixed clock, so EBL015's date-dependent staleness threshold
     /// is deterministic.
-    fn test_clock() -> chrono::DateTime<chrono::Utc> {
+    fn test_clock() -> jiff::Timestamp {
         "2026-09-22T12:00:00Z".parse().expect("a valid instant")
     }
 

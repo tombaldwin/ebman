@@ -112,7 +112,7 @@ async fn rollback_to_label_opens_confirm_for_named_label() {
         home_key("prod"),
         DeploySnapshot {
             previous_version_label: "build-snap".into(),
-            taken_at: chrono::Utc::now(),
+            taken_at: jiff::Timestamp::now(),
         },
     );
     app.execute_command("rollback --to build-820");
@@ -2086,7 +2086,7 @@ async fn undo_writes_to_its_captured_env_with_detail_open_on_another() {
         to_set: vec![("ns".into(), "k".into(), "v".into())],
         to_remove: vec![],
         original_summary: "keypair foo".into(),
-        captured_at: chrono::Utc::now(),
+        captured_at: jiff::Timestamp::now(),
     });
     let before = audit_log();
     app.execute_command("undo");

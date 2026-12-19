@@ -237,18 +237,15 @@ pub(crate) fn deploy_settled_green(status: &str, health: &str) -> bool {
 /// safety net — but it means a future caller that *does* pre-populate
 /// won't get silently overwritten with stale data.
 pub(crate) fn merge_app_latest_versions(prev: &[Application], next: &mut [Application]) {
-    let by_name: std::collections::HashMap<
-        &str,
-        (&Option<String>, &Option<chrono::DateTime<chrono::Utc>>),
-    > = prev
-        .iter()
-        .map(|a| {
-            (
-                a.name.as_str(),
-                (&a.latest_version_label, &a.latest_version_created),
-            )
-        })
-        .collect();
+    let by_name: std::collections::HashMap<&str, (&Option<String>, &Option<jiff::Timestamp>)> =
+        prev.iter()
+            .map(|a| {
+                (
+                    a.name.as_str(),
+                    (&a.latest_version_label, &a.latest_version_created),
+                )
+            })
+            .collect();
     for app in next.iter_mut() {
         let Some((label, created)) = by_name.get(app.name.as_str()) else {
             continue;

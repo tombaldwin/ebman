@@ -41,9 +41,7 @@ impl Liveness {
         }
         // `at` is RFC3339 text on disk. An unparseable timestamp means we
         // cannot judge reuse, so fall back to "assume owner" — closed.
-        let at_epoch = chrono::DateTime::parse_from_rfc3339(&m.at)
-            .map(|t| t.timestamp())
-            .ok();
+        let at_epoch = m.at.parse::<jiff::Timestamp>().map(|t| t.as_second()).ok();
         marker_owner_is_live((self.alive)(m.pid), (self.start_epoch)(m.pid), at_epoch)
     }
 }

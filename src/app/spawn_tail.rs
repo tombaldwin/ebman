@@ -138,7 +138,7 @@ impl App {
             };
             // First batch: fetch the last 5 minutes so the overlay isn't
             // empty on open.
-            let mut since_ms = chrono::Utc::now().timestamp_millis() - 5 * 60 * 1000;
+            let mut since_ms = jiff::Timestamp::now().as_millisecond() - 5 * 60 * 1000;
             // Send an "opening" message that tells the App handler what log
             // group resolved + replaces the overlay with a real LogTail.
             let _ = tx.send(AppMsg::LogTailOpened {
@@ -214,7 +214,7 @@ impl App {
                     // no duplicate risk. Empty fleet history falls
                     // back to now.
                     let watermark = if events.is_empty() {
-                        chrono::Utc::now().timestamp_millis()
+                        jiff::Timestamp::now().as_millisecond()
                     } else {
                         next_event_watermark_ms(&events, 0)
                     };
@@ -231,7 +231,7 @@ impl App {
                         session_id,
                         result: Err(format!("{e}")),
                     });
-                    chrono::Utc::now().timestamp_millis()
+                    jiff::Timestamp::now().as_millisecond()
                 }
             };
             loop {

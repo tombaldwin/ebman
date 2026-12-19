@@ -90,7 +90,7 @@ impl App {
                         let idxs = crate::mode_dlq::select_replay_indices(
                             &dlq.messages,
                             &spec,
-                            chrono::Utc::now(),
+                            jiff::Timestamp::now(),
                         );
                         let msgs: Vec<_> = idxs
                             .iter()
@@ -125,8 +125,8 @@ impl App {
                 let when = msg
                     .sent_at
                     .map(|t| {
-                        t.with_timezone(&chrono::Local)
-                            .format("%Y-%m-%d %H:%M:%S %Z")
+                        t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                            .strftime("%Y-%m-%d %H:%M:%S %Z")
                             .to_string()
                     })
                     .unwrap_or_else(|| "—".into());

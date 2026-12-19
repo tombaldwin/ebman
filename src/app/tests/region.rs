@@ -1527,8 +1527,8 @@ async fn an_applications_batch_marks_its_env_in_every_region() {
 /// with the home twin in `home` health and the eu one in `eu` health.
 fn armed_on_eu_twin(home: &str, eu: &str) -> App {
     let mut app = same_named_in_two_regions();
-    let now = chrono::Utc::now();
-    let deadline_at = now + chrono::Duration::seconds(300);
+    let now = jiff::Timestamp::now();
+    let deadline_at = now + jiff::SignedDuration::from_secs(300);
     app.armed_watchdogs.insert(
         eu_key("api-prod"),
         ArmedWatchdog {
@@ -1578,7 +1578,7 @@ fn deploy_snapshots_round_trip_with_their_region() {
             key.to_persisted(),
             DeploySnapshot {
                 previous_version_label: format!("v-{}", key.region),
-                taken_at: chrono::Utc::now(),
+                taken_at: jiff::Timestamp::now(),
             }
             .to_persisted(),
         );
@@ -1595,7 +1595,7 @@ fn deploy_snapshots_round_trip_with_their_region() {
 fn a_snapshot_saved_by_name_alone_is_dropped_not_guessed() {
     let raw = DeploySnapshot {
         previous_version_label: "v1".into(),
-        taken_at: chrono::Utc::now(),
+        taken_at: jiff::Timestamp::now(),
     }
     .to_persisted();
     let snaps = [("api-prod".to_string(), raw)].into_iter().collect();
@@ -1618,7 +1618,7 @@ async fn abort_rollback_by_name_clears_it_in_every_region() {
     // Aborting is clearing state the operator armed, never a write, so a
     // bare name reaches every region's watchdog for it.
     let mut app = same_named_in_two_regions();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     for key in [home_key("api-prod"), eu_key("api-prod")] {
         app.armed_watchdogs.insert(
             key,
@@ -1626,7 +1626,7 @@ async fn abort_rollback_by_name_clears_it_in_every_region() {
                 env_name: "api-prod".into(),
                 target_label: "build-old".into(),
                 armed_at: now,
-                deadline_at: now + chrono::Duration::seconds(300),
+                deadline_at: now + jiff::SignedDuration::from_secs(300),
             },
         );
     }
@@ -1739,7 +1739,7 @@ async fn undo_does_not_reverse_onto_a_same_named_env_elsewhere() {
         to_set: vec![("ns".into(), "k".into(), "old".into())],
         to_remove: Vec::new(),
         original_summary: "set k".into(),
-        captured_at: chrono::Utc::now(),
+        captured_at: jiff::Timestamp::now(),
     });
     app.cmd_undo();
     let err = app.error_message.clone().unwrap_or_default();
@@ -2487,7 +2487,7 @@ fn twins_with_costs() -> App {
             (EnvKey::new(app.context.region.clone(), "api-prod"), 612.0),
             (EnvKey::new("eu-west-2", "api-prod"), 20.0),
         ],
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
     );
     app.view.invalidate();
     app.rebuild_view();
@@ -2555,7 +2555,7 @@ fn fleet_cost_counts_both_twins() {
         app.costs.by_env(),
         &app.context.region,
         None,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
     );
     assert!(body.contains("Total: $632.00/mo"), "{body}");
     assert!(body.contains("2 env(s) covered"), "{body}");

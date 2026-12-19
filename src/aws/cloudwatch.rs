@@ -53,7 +53,7 @@ pub(crate) fn sort_alarms(alarms: &mut [CwAlarm]) {
 /// short human-readable line CloudWatch emits per item.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AlarmHistoryEntry {
-    pub at: Option<DateTime<Utc>>,
+    pub at: Option<jiff::Timestamp>,
     pub kind: String,
     pub summary: String,
 }
@@ -62,7 +62,7 @@ pub(crate) struct AlarmHistoryEntry {
 pub(crate) struct MetricSeries {
     pub id: String,    // stable, e.g. "health"
     pub label: String, // CloudWatch label
-    pub points: Vec<(DateTime<Utc>, f64)>,
+    pub points: Vec<(jiff::Timestamp, f64)>,
 }
 
 /// One row passed to `fetch_custom_env_metrics`. The shape is wide enough
@@ -70,10 +70,10 @@ pub(crate) struct MetricSeries {
 /// alias keeps call-sites tidy.
 pub(crate) type CustomMetricQuery = (String, String, String, String, Vec<(String, String)>);
 
-/// `chrono` → the CloudWatch SDK's own timestamp type. Second
+/// A `jiff::Timestamp` → the CloudWatch SDK's own timestamp type. Second
 /// granularity is all the metric APIs accept.
-pub(super) fn to_smithy(d: DateTime<Utc>) -> aws_sdk_cloudwatch::primitives::DateTime {
-    aws_sdk_cloudwatch::primitives::DateTime::from_secs(d.timestamp())
+pub(super) fn to_smithy(d: jiff::Timestamp) -> aws_sdk_cloudwatch::primitives::DateTime {
+    aws_sdk_cloudwatch::primitives::DateTime::from_secs(d.as_second())
 }
 
 /// The CloudWatch dimension that names an Elastic Beanstalk environment.
@@ -280,7 +280,7 @@ impl AwsClient {
         for item in resp.alarm_history_items.unwrap_or_default() {
             let at = item
                 .timestamp
-                .and_then(|ts| DateTime::<Utc>::from_timestamp(ts.secs(), ts.subsec_nanos()));
+                .and_then(|ts| jiff::Timestamp::new(ts.secs(), ts.subsec_nanos() as i32).ok());
             let kind = item
                 .history_item_type
                 .map(|t| t.as_str().to_string())
@@ -313,8 +313,8 @@ impl AwsClient {
     ) -> Result<Vec<MetricSeries>> {
         use aws_sdk_cloudwatch::types::{Dimension, Metric, MetricDataQuery, MetricStat};
 
-        let end = Utc::now();
-        let start = end - chrono::Duration::seconds(range_secs);
+        let end = jiff::Timestamp::now();
+        let start = end - jiff::SignedDuration::from_secs(range_secs);
 
         let dim = Dimension::builder()
             .name("EnvironmentName")
@@ -369,11 +369,13 @@ impl AwsClient {
                 .unwrap_or_else(|| id.clone());
             let timestamps = r.timestamps.unwrap_or_default();
             let values = r.values.unwrap_or_default();
-            let mut points: Vec<(DateTime<Utc>, f64)> = timestamps
+            let mut points: Vec<(jiff::Timestamp, f64)> = timestamps
                 .iter()
                 .zip(values.iter())
                 .filter_map(|(ts, v)| {
-                    DateTime::<Utc>::from_timestamp(ts.secs(), ts.subsec_nanos()).map(|t| (t, *v))
+                    jiff::Timestamp::new(ts.secs(), ts.subsec_nanos() as i32)
+                        .ok()
+                        .map(|t| (t, *v))
                 })
                 .collect();
             points.sort_by_key(|(t, _)| *t);
@@ -406,8 +408,8 @@ impl AwsClient {
         if specs.is_empty() {
             return Ok(Vec::new());
         }
-        let end = Utc::now();
-        let start = end - chrono::Duration::seconds(range_secs);
+        let end = jiff::Timestamp::now();
+        let start = end - jiff::SignedDuration::from_secs(range_secs);
 
         let mut req = self
             .cw
@@ -453,11 +455,13 @@ impl AwsClient {
             let label = id_to_label.get(&id).cloned().unwrap_or_else(|| id.clone());
             let timestamps = r.timestamps.unwrap_or_default();
             let values = r.values.unwrap_or_default();
-            let mut points: Vec<(DateTime<Utc>, f64)> = timestamps
+            let mut points: Vec<(jiff::Timestamp, f64)> = timestamps
                 .iter()
                 .zip(values.iter())
                 .filter_map(|(ts, v)| {
-                    DateTime::<Utc>::from_timestamp(ts.secs(), ts.subsec_nanos()).map(|t| (t, *v))
+                    jiff::Timestamp::new(ts.secs(), ts.subsec_nanos() as i32)
+                        .ok()
+                        .map(|t| (t, *v))
                 })
                 .collect();
             points.sort_by_key(|(t, _)| *t);
@@ -675,8 +679,8 @@ impl AwsClient {
             })
             .collect();
 
-        let end = Utc::now();
-        let start = end - chrono::Duration::seconds(range_secs);
+        let end = jiff::Timestamp::now();
+        let start = end - jiff::SignedDuration::from_secs(range_secs);
         // Pages split a series' points across responses, so they are
         // gathered by (id, label) before assembly.
         let mut gathered: Vec<RawSeries> = Vec::new();
@@ -725,7 +729,8 @@ impl AwsClient {
                     .iter()
                     .zip(r.values.unwrap_or_default())
                     .filter_map(|(ts, v)| {
-                        DateTime::<Utc>::from_timestamp(ts.secs(), ts.subsec_nanos())
+                        jiff::Timestamp::new(ts.secs(), ts.subsec_nanos() as i32)
+                            .ok()
                             .map(|t| (t, v))
                     })
                     .collect::<Vec<_>>();

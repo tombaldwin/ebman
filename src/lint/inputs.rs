@@ -196,7 +196,7 @@ pub(crate) async fn probe_listener_certs(
     aws: &aws::AwsClient,
     options: &[(String, String, String)],
     disabled: &[String],
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<Option<Vec<aws::CertStatus>>, String> {
     if disabled.iter().any(|d| d == "EBL024") {
         return Ok(None);
@@ -386,7 +386,7 @@ pub(crate) async fn fetch_env_lint_inputs(
     // inside), so the common path pays no WAF calls.
     let waf_outcome = probe_waf_missing(aws, env, &inputs.options, disabled).await;
     // EBL024 probe — only for an env with an HTTPS listener.
-    match probe_listener_certs(aws, &inputs.options, disabled, chrono::Utc::now()).await {
+    match probe_listener_certs(aws, &inputs.options, disabled, jiff::Timestamp::now()).await {
         Ok(certs) => inputs.listener_certs = certs,
         Err(why) => inputs
             .coverage_warnings
@@ -611,7 +611,7 @@ pub(crate) fn input_gaps(
 /// ListPlatformVersions failure. Callers gate on scope (`--env` skips) + `lint.disable`.
 pub(crate) async fn fetch_stale_platform_issues(
     aws: &aws::AwsClient,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<(Vec<lint::Issue>, Vec<CoverageGap>), String> {
     let platforms = aws
         .list_custom_platforms()
@@ -622,7 +622,7 @@ pub(crate) async fn fetch_stale_platform_issues(
     for p in platforms {
         by_branch.entry(p.branch.clone()).or_default().push(p.arn);
     }
-    let mut dated: Vec<(String, chrono::DateTime<chrono::Utc>)> = Vec::new();
+    let mut dated: Vec<(String, jiff::Timestamp)> = Vec::new();
     let mut warnings: Vec<CoverageGap> = Vec::new();
     for (branch, arns) in by_branch {
         match aws.latest_platform_version_date(&arns).await {

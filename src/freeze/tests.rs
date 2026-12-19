@@ -126,14 +126,14 @@ fn a_dead_sessions_freeze_is_reaped_and_recorded() {
     );
     let at = ended.ended_at;
     let path = s.ended_file();
-    let day = chrono::Duration::hours(ENDED_REPORT_HOURS);
-    let second = chrono::Duration::seconds(1);
+    let day = jiff::SignedDuration::from_hours(ENDED_REPORT_HOURS);
+    let second = jiff::SignedDuration::from_secs(1);
     assert!(
         read_ended_at(&path, at + day - second).is_some(),
         "reported for a day"
     );
     assert!(read_ended_at(&path, at + day).is_none(), "and no longer");
-    let slack = chrono::Duration::seconds(START_SLACK_SECS);
+    let slack = jiff::SignedDuration::from_secs(START_SLACK_SECS);
     assert!(
         read_ended_at(&path, at - slack).is_some(),
         "a clock a little behind"
@@ -507,7 +507,7 @@ fn the_start_time_probe_works_on_this_process() {
         "this platform must report a process start time, or the \
              reuse check silently degrades to the old behaviour",
     );
-    let now = chrono::Utc::now().timestamp();
+    let now = jiff::Timestamp::now().as_second();
     assert!(
         start <= now && start > now - 86_400 * 365,
         "start {start} is not a plausible epoch second near {now}"
@@ -649,7 +649,7 @@ fn a_thaw_landing_mid_declare_takes_the_agent_s_freeze_back() {
     fn thaw_now(marker: &Path) {
         let record = marker.parent().unwrap().with_extension("thawed.json");
         let lifted = parse_marker(r#"{"pid":1,"reason":"earlier","persistent":true}"#).unwrap();
-        write_thawed_at(&record, &lifted, chrono::Utc::now());
+        write_thawed_at(&record, &lifted, jiff::Timestamp::now());
     }
     let after = |f: fn(&Path)| {
         s.with_link(LinkSeam {
@@ -835,20 +835,23 @@ fn a_thaw_holds_for_thirty_minutes() {
     assert_eq!(t.marker.reason, "bad deploy");
     assert!(t.marker.incident);
     assert_eq!(t.marker.agent.as_deref(), Some("claude-code"));
-    assert_eq!(t.holds_until() - t.thawed_at, chrono::Duration::minutes(30));
+    assert_eq!(
+        t.holds_until() - t.thawed_at,
+        jiff::SignedDuration::from_mins(30)
+    );
 
     let at = t.thawed_at;
     let path = s.thawed_file();
-    let just_inside = at + chrono::Duration::seconds(30 * 60 - 1);
-    let at_the_end = at + chrono::Duration::minutes(30);
+    let just_inside = at + jiff::SignedDuration::from_secs(30 * 60 - 1);
+    let at_the_end = at + jiff::SignedDuration::from_mins(30);
     assert!(read_thawed_at(&path, just_inside).is_some(), "29:59 holds");
-    let slack = chrono::Duration::seconds(START_SLACK_SECS);
+    let slack = jiff::SignedDuration::from_secs(START_SLACK_SECS);
     assert!(
         read_thawed_at(&path, at - slack).is_some(),
         "a clock a little behind still holds"
     );
     assert!(
-        read_thawed_at(&path, at - slack - chrono::Duration::seconds(1)).is_none(),
+        read_thawed_at(&path, at - slack - jiff::SignedDuration::from_secs(1)).is_none(),
         "a record from further in the future does not hold forever"
     );
     assert!(
@@ -857,7 +860,7 @@ fn a_thaw_holds_for_thirty_minutes() {
     );
 
     // A thaw that found nothing to lift records nothing new.
-    s.write_test_thawed(&t.marker, at - chrono::Duration::hours(1));
+    s.write_test_thawed(&t.marker, at - jiff::SignedDuration::from_hours(1));
     assert_eq!(s.thaw(), Thaw::Nothing);
     assert_eq!(s.recently_thawed(), None);
     done(&s);
@@ -1144,7 +1147,7 @@ fn no_other_test_reads_the_shared_store() {
 /// alive and started before any marker, so it still refuses writes.
 #[test]
 fn a_reader_blind_to_persistent_still_holds_the_freeze() {
-    let marker_at = chrono::Utc::now().timestamp();
+    let marker_at = jiff::Timestamp::now().as_second();
     assert!(marker_owner_is_live(
         pid_alive(PERSISTENT_PID),
         process_start_epoch(PERSISTENT_PID),

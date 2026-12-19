@@ -13,7 +13,6 @@
 //! `crate::app::DlqState` / `crate::app::QueueView` keep working without
 //! a sweep across the call sites.
 
-use chrono::{DateTime, Duration, Utc};
 use ratatui::widgets::ListState;
 use tui_common::TextInput;
 
@@ -108,7 +107,7 @@ pub(crate) enum ReplaySpec {
     /// The N most-recently-sent loaded messages.
     Last(usize),
     /// Loaded messages sent within the given window before "now".
-    Within(Duration),
+    Within(jiff::SignedDuration),
 }
 
 /// Parse the DLQ replay-prompt input into a [`ReplaySpec`]:
@@ -132,13 +131,13 @@ pub(crate) fn parse_replay_spec(input: &str) -> Option<ReplaySpec> {
     if num <= 0 {
         return None;
     }
-    // `Duration::minutes/hours/days` panic on overflow, and this input
+    // `SignedDuration::from_mins/from_hours` panic on overflow, and this input
     // comes straight off an operator prompt — "999999999999d" would take
     // the TUI down inside the alternate screen. `try_*` rejects instead.
     //
     // The MAX_WINDOW bound is the second half: a window that builds a
     // valid Duration can still panic later, when `select_replay_indices`
-    // evaluates `now - window` past chrono's ±262,000-year DateTime
+    // evaluates `now - window` past jiff's ±9,999-year Timestamp
     // range. 100 years is far beyond any real DLQ window.
     //
     // The same two guards as `aws::parse_window_ms`. Not the same
@@ -146,12 +145,12 @@ pub(crate) fn parse_replay_spec(input: &str) -> Option<ReplaySpec> {
     // a log window and meaningless for a DLQ replay.
     const MAX_WINDOW_DAYS: i64 = 100 * 365;
     let window = match unit {
-        'm' => Duration::try_minutes(num),
-        'h' => Duration::try_hours(num),
-        'd' => Duration::try_days(num),
+        'm' => jiff::SignedDuration::try_from_mins(num),
+        'h' => jiff::SignedDuration::try_from_hours(num),
+        'd' => jiff::SignedDuration::try_from_hours(num.checked_mul(24)?),
         _ => return None,
     }?;
-    if window > Duration::try_days(MAX_WINDOW_DAYS)? {
+    if window > jiff::SignedDuration::from_hours(MAX_WINDOW_DAYS * 24) {
         return None;
     }
     Some(ReplaySpec::Within(window))
@@ -164,7 +163,7 @@ pub(crate) fn parse_replay_spec(input: &str) -> Option<ReplaySpec> {
 pub(crate) fn select_replay_indices(
     messages: &[QueueMessage],
     spec: &ReplaySpec,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Vec<usize> {
     let mut idx: Vec<usize> = match spec {
         ReplaySpec::All => (0..messages.len()).collect(),
@@ -196,15 +195,15 @@ mod tests {
         assert_eq!(parse_replay_spec("20"), Some(ReplaySpec::Last(20)));
         assert_eq!(
             parse_replay_spec("24h"),
-            Some(ReplaySpec::Within(Duration::hours(24)))
+            Some(ReplaySpec::Within(jiff::SignedDuration::from_hours(24)))
         );
         assert_eq!(
             parse_replay_spec("30m"),
-            Some(ReplaySpec::Within(Duration::minutes(30)))
+            Some(ReplaySpec::Within(jiff::SignedDuration::from_mins(30)))
         );
         assert_eq!(
             parse_replay_spec("7d"),
-            Some(ReplaySpec::Within(Duration::days(7)))
+            Some(ReplaySpec::Within(jiff::SignedDuration::from_hours(24 * 7)))
         );
     }
 
@@ -218,7 +217,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_replay_spec_rejects_windows_that_would_panic_chrono() {
+    fn parse_replay_spec_rejects_windows_that_would_panic() {
         // `Duration::days` panics past its bounds, and this input comes
         // off an operator prompt — a panic here kills the TUI with the
         // terminal still in the alternate screen.
@@ -232,21 +231,21 @@ mod tests {
         assert!(parse_replay_spec("36500d").is_some());
     }
 
-    fn msg(id: &str, mins_ago: Option<i64>, now: DateTime<Utc>) -> QueueMessage {
+    fn msg(id: &str, mins_ago: Option<i64>, now: jiff::Timestamp) -> QueueMessage {
         QueueMessage {
             id: id.into(),
             receipt_handle: format!("rh-{id}"),
             body: String::new(),
             attributes: Vec::new(),
             receive_count: 1,
-            sent_at: mins_ago.map(|m| now - Duration::minutes(m)),
+            sent_at: mins_ago.map(|m| now - jiff::SignedDuration::from_mins(m)),
             task: None,
         }
     }
 
     #[test]
     fn select_replay_indices_all_returns_oldest_first() {
-        let now = Utc::now();
+        let now = jiff::Timestamp::now();
         let msgs = vec![msg("a", Some(5), now), msg("b", Some(60), now)];
         // `b` is older, so it comes first.
         assert_eq!(
@@ -257,7 +256,7 @@ mod tests {
 
     #[test]
     fn select_replay_indices_last_n_picks_newest() {
-        let now = Utc::now();
+        let now = jiff::Timestamp::now();
         let msgs = vec![
             msg("old", Some(120), now),
             msg("mid", Some(60), now),
@@ -272,7 +271,7 @@ mod tests {
 
     #[test]
     fn select_replay_indices_within_filters_by_age_and_skips_undated() {
-        let now = Utc::now();
+        let now = jiff::Timestamp::now();
         let msgs = vec![
             msg("recent", Some(30), now),
             msg("stale", Some(600), now),
@@ -280,7 +279,11 @@ mod tests {
         ];
         // Within 1h keeps only `recent`; `undated` is excluded.
         assert_eq!(
-            select_replay_indices(&msgs, &ReplaySpec::Within(Duration::hours(1)), now),
+            select_replay_indices(
+                &msgs,
+                &ReplaySpec::Within(jiff::SignedDuration::from_hours(1)),
+                now
+            ),
             vec![0]
         );
     }

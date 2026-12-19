@@ -269,8 +269,12 @@ async fn ssm_run_without_detail_errors_with_instances_guidance() {
 
 #[test]
 fn format_alarm_history_renders_entries_and_empty_stub() {
-    use chrono::TimeZone;
-    let ts = |h, mi| chrono::Utc.with_ymd_and_hms(2026, 5, 24, h, mi, 0).unwrap();
+    let ts = |h, mi| {
+        jiff::civil::datetime(2026, 5, 24, h, mi, 0, 0)
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
+    };
     let mk = |t, kind: &str, summary: &str| crate::aws::AlarmHistoryEntry {
         at: Some(t),
         kind: kind.into(),
@@ -1304,7 +1308,7 @@ async fn detail_results_for_another_env_are_dropped() {
         truncated: false,
         unmatched: 0,
         records_scanned: 0,
-        fetched_at: chrono::DateTime::from_timestamp(0, 0).unwrap(),
+        fetched_at: jiff::Timestamp::new(0, 0).ok().unwrap(),
     };
     let mut app = armed();
     // An earlier query, superseded after the stuck escape.
@@ -2098,7 +2102,7 @@ async fn top_errors_runs_when_a_person_asks_and_only_then() {
         truncated: false,
         unmatched: 0,
         records_scanned: 0,
-        fetched_at: chrono::Utc::now() - chrono::Duration::minutes(mins_ago),
+        fetched_at: jiff::Timestamp::now() - jiff::SignedDuration::from_mins(mins_ago),
     };
     let reopen = |mins_ago: i64| {
         let mut app = armed(configured, false);
@@ -3078,7 +3082,7 @@ async fn a_config_change_forgets_only_what_it_invalidates() {
                 truncated: false,
                 unmatched: 0,
                 records_scanned: 0,
-                fetched_at: chrono::DateTime::from_timestamp(0, 0).unwrap(),
+                fetched_at: jiff::Timestamp::new(0, 0).ok().unwrap(),
             }),
         );
     };

@@ -273,7 +273,7 @@ impl App {
             );
             return;
         }
-        let body = super::format_armed_rollbacks(&self.armed_watchdogs, chrono::Utc::now());
+        let body = super::format_armed_rollbacks(&self.armed_watchdogs, jiff::Timestamp::now());
         self.current_overlay = Some(Overlay::TextDump {
             title: format!("auto-rollbacks armed ({})", self.armed_watchdogs.len()),
             body,
@@ -302,7 +302,7 @@ impl App {
         let was_frozen = self.deploy_freeze.is_some();
         self.deploy_freeze = Some(crate::app::DeployFreeze {
             reason: reason_for_store.clone(),
-            frozen_at: chrono::Utc::now(),
+            frozen_at: jiff::Timestamp::now(),
         });
         // Persist the cross-process marker so MCP writes + the CLI
         // write paths honour the freeze. Demo freeze is play-acting.
@@ -462,7 +462,7 @@ impl App {
                     return;
                 }
                 let was_active = self.incident.is_some();
-                let now = chrono::Utc::now();
+                let now = jiff::Timestamp::now();
                 // Keep the original start time on a headline update —
                 // the incident began when it began.
                 let started_at = self.incident.as_ref().map(|i| i.started_at).unwrap_or(now);
@@ -555,8 +555,8 @@ impl App {
                 if !self.demo_mode {
                     self.freeze.clear_session(std::process::id());
                 }
-                let elapsed = (chrono::Utc::now() - incident.started_at)
-                    .to_std()
+                let elapsed = (jiff::Timestamp::now() - incident.started_at)
+                    .try_into()
                     .unwrap_or_default();
                 let duration = crate::app::humanize_short_age(elapsed);
                 let audit_headline = if incident.headline.is_empty() {
@@ -628,8 +628,8 @@ impl App {
             ));
             return;
         };
-        let age_secs = (chrono::Utc::now() - entry.captured_at)
-            .num_seconds()
+        let age_secs = (jiff::Timestamp::now() - entry.captured_at)
+            .as_secs()
             .max(0) as u64;
         let age = humanize_short_age(std::time::Duration::from_secs(age_secs));
         let summary = format!("undo: {} (captured {age} ago)", entry.original_summary);

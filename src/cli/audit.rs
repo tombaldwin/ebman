@@ -30,7 +30,7 @@ struct AuditArgs {
 
 /// Pure parser for `ebman audit`. Returns `Err(msg)` for the two
 /// exit-2 usage paths: an unknown flag, or a `--since` value that
-/// isn't a valid duration. Deliberately does NOT call `Utc::now()` —
+/// isn't a valid duration. Deliberately does NOT call `jiff::Timestamp::now()` —
 /// returning the parsed window keeps the parser deterministic.
 fn parse_audit_args(args: &[String]) -> Result<AuditArgs, String> {
     let mut tail = false;
@@ -118,7 +118,7 @@ pub async fn run(args: &[String]) -> Result<()> {
     let (code, tail) = audit_body(
         args,
         &path,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         &mut std::io::stdout().lock(),
         &mut std::io::stderr().lock(),
     );
@@ -137,7 +137,7 @@ pub async fn run(args: &[String]) -> Result<()> {
 pub(crate) struct Tail {
     offset: u64,
     args: AuditArgs,
-    since: Option<chrono::DateTime<chrono::Utc>>,
+    since: Option<jiff::Timestamp>,
 }
 
 impl Tail {
@@ -157,7 +157,7 @@ impl Tail {
 pub(crate) fn audit_body(
     args: &[String],
     path: &std::path::Path,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     out: &mut dyn std::io::Write,
     err: &mut dyn std::io::Write,
 ) -> (i32, Option<Tail>) {
@@ -170,7 +170,7 @@ pub(crate) fn audit_body(
     };
     let since = parsed
         .since_ms
-        .map(|ms| now - chrono::Duration::milliseconds(ms));
+        .map(|ms| now - jiff::SignedDuration::from_millis(ms));
     let json = parsed.json;
     let mut tail = Tail {
         offset: 0,
@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn since_resolves_to_window_ms() {
-        // 2d = 2 * 86_400_000 ms. Deterministic — no Utc::now() in parse.
+        // 2d = 2 * 86_400_000 ms. Deterministic — no jiff::Timestamp::now() in parse.
         let p = parse_audit_args(&argv(&["audit", "--since", "2d"])).unwrap();
         assert_eq!(p.since_ms, Some(172_800_000));
     }
@@ -343,9 +343,7 @@ mod tests {
 
     fn body(args: &[&str], path: &std::path::Path) -> (i32, String, String, bool) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let now = chrono::DateTime::parse_from_rfc3339("2026-10-23T12:00:00Z")
-            .unwrap()
-            .with_timezone(&chrono::Utc);
+        let now = "2026-10-23T12:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let (code, tail) = audit_body(&argv(args), path, now, &mut out, &mut err);
         (
             code,
@@ -380,7 +378,7 @@ mod tests {
         let (_, tail) = audit_body(
             &argv(&["audit", "--tail"]),
             &path,
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
             &mut out,
             &mut err,
         );
@@ -435,7 +433,7 @@ mod tests {
         let (_, tail) = audit_body(
             &argv(&["audit", "--tail", "--env", "worker", "--json"]),
             &path,
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
             &mut out,
             &mut err,
         );

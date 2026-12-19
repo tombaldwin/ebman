@@ -61,7 +61,6 @@ use aws_sdk_secretsmanager::Client as SecretsClient;
 use aws_sdk_sqs::Client as SqsClient;
 use aws_sdk_ssm::Client as SsmClient;
 use aws_sdk_sts::Client as StsClient;
-use chrono::{DateTime, Utc};
 use color_eyre::eyre::{eyre, Result, WrapErr};
 
 // ---------------------------------------------------------------------------

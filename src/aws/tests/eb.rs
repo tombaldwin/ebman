@@ -1506,11 +1506,7 @@ fn tag_pairs_requires_both_halves() {
 #[test]
 fn newest_date_picks_the_latest_not_the_earliest() {
     use super::eb::newest_date;
-    let at = |s: &str| {
-        chrono::DateTime::parse_from_rfc3339(s)
-            .expect("valid")
-            .with_timezone(&chrono::Utc)
-    };
+    let at = |s: &str| s.parse::<jiff::Timestamp>().expect("valid");
     let old = at("2026-01-01T00:00:00Z");
     let mid = at("2026-06-01T00:00:00Z");
     let new = at("2026-08-01T00:00:00Z");
@@ -1636,7 +1632,7 @@ fn env_health_keeps_the_banner_causes_and_reads_the_window_as_a_rate() {
     assert_eq!(h.color, "Red");
     assert_eq!(h.causes.len(), 2, "every cause, in order");
     assert!(h.causes[1].contains("5xx"));
-    assert_eq!(h.refreshed_at.map(|t| t.timestamp()), Some(1_700_000_000));
+    assert_eq!(h.refreshed_at.map(|t| t.as_second()), Some(1_700_000_000));
     assert_eq!(h.requests_per_sec, Some(2.5), "25 over a 10s window");
     assert_eq!(
         (h.pct_2xx, h.pct_3xx, h.pct_4xx, h.pct_5xx),
@@ -1752,7 +1748,7 @@ fn managed_actions_and_their_history_map_whole() {
         ("ma-1", "PlatformUpdate", "Scheduled")
     );
     assert_eq!(a.description, "New platform version");
-    assert_eq!(a.window_start.map(|t| t.timestamp()), Some(1_700_000_000));
+    assert_eq!(a.window_start.map(|t| t.as_second()), Some(1_700_000_000));
 
     let r = super::managed_action_record_from(
         &ManagedActionHistoryItem::builder()
@@ -1775,8 +1771,8 @@ fn managed_actions_and_their_history_map_whole() {
         ("RollbackSuccessful", "rolled back")
     );
     assert_eq!(r.description, "Instance refresh");
-    assert_eq!(r.executed.map(|t| t.timestamp()), Some(1_700_000_000));
-    assert_eq!(r.finished.map(|t| t.timestamp()), Some(1_700_000_600));
+    assert_eq!(r.executed.map(|t| t.as_second()), Some(1_700_000_000));
+    assert_eq!(r.finished.map(|t| t.as_second()), Some(1_700_000_600));
 }
 
 #[test]
@@ -1797,7 +1793,7 @@ fn a_move_task_maps_whole_and_knows_whether_it_runs() {
     assert_eq!((t.moved, t.to_move), (4, Some(9)));
     assert_eq!(t.failure.as_deref(), Some("none yet"));
     assert_eq!(
-        t.started.map(|s| s.timestamp()),
+        t.started.map(|s| s.as_second()),
         Some(1_700_000_000),
         "milliseconds"
     );
@@ -1826,16 +1822,16 @@ fn an_event_passes_a_window_and_a_severity_floor() {
     assert!(event_severity_rank("ERROR") > event_severity_rank("WARN"));
     assert!(event_severity_rank("TRACE") < event_severity_rank("DEBUG"));
     assert_eq!(event_severity_rank("LOUD"), None);
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let ev = |mins: i64, sev: &str| super::Event {
-        at: Some(now - chrono::Duration::minutes(mins)),
+        at: Some(now - jiff::SignedDuration::from_mins(mins)),
         env: "e".into(),
         application: "a".into(),
         message: "m".into(),
         severity: sev.into(),
         version_label: None,
     };
-    let cut = Some(now - chrono::Duration::minutes(5));
+    let cut = Some(now - jiff::SignedDuration::from_mins(5));
     let warn = event_severity_rank("WARN");
     assert!(event_passes(&ev(2, "ERROR"), cut, warn));
     assert!(event_passes(&ev(5, "WARN"), cut, warn), "the edge is in");
@@ -1979,7 +1975,7 @@ async fn the_tail_driver_polls_then_fetches_each_instance() {
             .ec2_instance_id(id)
             .message(url)
             .sample_timestamp(aws_smithy_types::DateTime::from_secs(
-                chrono::Utc::now().timestamp() - ago,
+                jiff::Timestamp::now().as_second() - ago,
             ))
             .build()
     };
@@ -2078,10 +2074,8 @@ async fn the_tail_driver_gives_up_after_its_attempts() {
 #[test]
 fn only_this_requests_tail_samples_count_newest_per_instance() {
     use super::fresh_samples;
-    let requested = chrono::DateTime::parse_from_rfc3339("2026-11-12T12:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
-    let at = |s: i64| Some(requested + chrono::Duration::seconds(s));
+    let requested = "2026-11-12T12:00:00Z".parse::<jiff::Timestamp>().unwrap();
+    let at = |s: i64| Some(requested + jiff::SignedDuration::from_secs(s));
     let sample = |id: &str, url: &str, t| (id.to_string(), url.to_string(), t);
     let fresh = fresh_samples(
         vec![
@@ -2123,7 +2117,7 @@ async fn a_tail_that_never_arrives_names_the_likelier_cause() {
             .ec2_instance_id("i-1")
             .message(url)
             .sample_timestamp(aws_smithy_types::DateTime::from_secs(
-                chrono::Utc::now().timestamp() - ago,
+                jiff::Timestamp::now().as_second() - ago,
             ))
             .build()
     };

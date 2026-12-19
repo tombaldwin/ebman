@@ -428,10 +428,10 @@ pub(crate) fn draw_action(f: &mut Frame, area: Rect, app: &mut App) {
                         "  recent events:",
                         Style::default().fg(theme.muted),
                     )));
-                    let now = chrono::Utc::now();
+                    let now = jiff::Timestamp::now();
                     for e in events.iter().take(3) {
                         let when = match e.at {
-                            Some(t) => humanize_age(now.signed_duration_since(t)),
+                            Some(t) => humanize_age(now.duration_since(t)),
                             None => "—".into(),
                         };
                         // Full message — the modal wraps now, so we no

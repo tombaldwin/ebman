@@ -1202,3 +1202,79 @@ mod cursor_tests {
         assert_eq!(wrap_index(1, 1, 3), clamp_index(1, 1, 3));
     }
 }
+
+/// A timestamp as RFC 3339, in the exact shape ebman has always
+/// written: `+00:00` rather than `Z`, and a fraction only when there is
+/// one, in 3, 6 or 9 digits.
+///
+/// That shape is chrono's `to_rfc3339`, and it is in every audit line,
+/// freeze record, cost cache and JSON answer already on disk or in a
+/// consumer's parser. jiff's own `Display` writes `Z` and trims the
+/// fraction differently, so it is not a drop-in.
+pub(crate) fn rfc3339(t: jiff::Timestamp) -> String {
+    // Through the civil time, whose sub-second part is never negative;
+    // a pre-1970 Timestamp's own is.
+    let utc = t.to_zoned_datetime(jiff::tz::TimeZone::UTC);
+    let ns = utc.subsec_nanosecond();
+    let frac = if ns == 0 {
+        String::new()
+    } else if ns % 1_000_000 == 0 {
+        format!(".{:03}", ns / 1_000_000)
+    } else if ns % 1_000 == 0 {
+        format!(".{:06}", ns / 1_000)
+    } else {
+        format!(".{ns:09}")
+    };
+    format!("{}{frac}+00:00", utc.strftime("%Y-%m-%dT%H:%M:%S"))
+}
+
+#[cfg(test)]
+mod rfc3339_tests {
+    use super::rfc3339;
+
+    /// Written against chrono while both are in the build: the shape is
+    /// whatever chrono wrote, so chrono is the oracle. Each case is a
+    /// different branch of the fraction.
+    #[test]
+    fn rfc3339_writes_what_chrono_wrote() {
+        for (secs, nanos) in [
+            (1_700_000_000, 0),
+            (1_700_000_000, 120_000_000),
+            (1_700_000_000, 123_456_000),
+            (1_700_000_000, 123_456_789),
+            (1_700_000_000, 5),
+            (0, 0),
+            (-1, 500_000_000),
+        ] {
+            let ours = rfc3339(jiff::Timestamp::new(secs, nanos).unwrap());
+            let chrono = chrono::DateTime::from_timestamp(secs, nanos as u32)
+                .unwrap()
+                .to_rfc3339();
+            assert_eq!(ours, chrono, "{secs}s {nanos}ns");
+        }
+    }
+
+    /// What ebman wrote must still parse, to the same instant: audit
+    /// lines, freeze records and the cost cache are read back after an
+    /// upgrade. Includes the `Z` form other tools (and the SSO cache)
+    /// write.
+    #[test]
+    fn jiff_reads_every_timestamp_chrono_read() {
+        for s in [
+            "2026-05-27T10:00:00+00:00",
+            "2026-05-27T10:00:00.123+00:00",
+            "2026-05-27T10:00:00.123456789+00:00",
+            "2026-05-27T10:00:00Z",
+            "2026-05-27T11:00:00+01:00",
+            "2026-05-27T10:00:00.5Z",
+        ] {
+            let ours: jiff::Timestamp = s.parse().unwrap_or_else(|e| panic!("{s}: {e}"));
+            let theirs = chrono::DateTime::parse_from_rfc3339(s).unwrap();
+            assert_eq!(
+                ours.as_nanosecond(),
+                i128::from(theirs.timestamp_nanos_opt().unwrap()),
+                "{s}"
+            );
+        }
+    }
+}

@@ -21,7 +21,7 @@ impl App {
         let gen = self.generation;
         if self.demo_mode {
             let (scheduled, history) = crate::demo_fixture::managed_actions_for(&env_name);
-            let body = format_managed_updates(&Ok(scheduled), &Ok(history), chrono::Utc::now());
+            let body = format_managed_updates(&Ok(scheduled), &Ok(history), jiff::Timestamp::now());
             let _ = tx.send(AppMsg::TextOverlay { gen, title, body });
             return;
         }
@@ -38,7 +38,7 @@ impl App {
                     format_managed_updates(
                         &scheduled.map_err(|e| flatten_err("list_managed_actions", e)),
                         &history.map_err(|e| flatten_err("managed_action_history", e)),
-                        chrono::Utc::now(),
+                        jiff::Timestamp::now(),
                     )
                 }
             };
@@ -146,9 +146,9 @@ impl App {
 pub(crate) fn format_managed_updates(
     scheduled: &Result<Vec<crate::aws::ManagedAction>, String>,
     history: &Result<Vec<crate::aws::ManagedActionRecord>, String>,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> String {
-    let when = |t: Option<chrono::DateTime<chrono::Utc>>| {
+    let when = |t: Option<jiff::Timestamp>| {
         t.map(|t| {
             // A window is usually ahead; a finish is behind.
             let rel = if t > now {
@@ -156,7 +156,7 @@ pub(crate) fn format_managed_updates(
             } else {
                 format!("{} ago", crate::ui::humanize_age(now - t))
             };
-            format!("{} ({rel})", t.format("%Y-%m-%d %H:%M UTC"))
+            format!("{} ({rel})", t.strftime("%Y-%m-%d %H:%M UTC"))
         })
         .unwrap_or_else(|| "—".into())
     };

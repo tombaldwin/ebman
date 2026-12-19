@@ -123,7 +123,7 @@ async fn versions_with(
                 // empty string confused date-parsing consumers.
                 let created_json = v
                     .created
-                    .map(|d| format!("\"{}\"", cli_esc(&d.to_rfc3339())))
+                    .map(|d| format!("\"{}\"", cli_esc(&crate::util::rfc3339(d))))
                     .unwrap_or_else(|| "null".into());
                 let deployed = v.label == deployed_label;
                 format!(
@@ -139,7 +139,7 @@ async fn versions_with(
     } else {
         writeln!(out, "LABEL\tDEPLOYED\tCREATED\tDESCRIPTION")?;
         for v in &versions {
-            let created_iso = v.created.map(|d| d.to_rfc3339()).unwrap_or_default();
+            let created_iso = v.created.map(crate::util::rfc3339).unwrap_or_default();
             let marker = if v.label == deployed_label { "*" } else { "" };
             writeln!(
                 out,

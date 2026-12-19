@@ -281,7 +281,7 @@ pub(crate) const EVENT_TAIL_POLL_BATCH: i32 = 300;
 pub(crate) fn next_event_watermark_ms(events: &[crate::aws::Event], prev_ms: i64) -> i64 {
     events
         .iter()
-        .filter_map(|e| e.at.map(|at| at.timestamp_millis() + 1))
+        .filter_map(|e| e.at.map(|at| at.as_millisecond() + 1))
         .max()
         .unwrap_or(prev_ms)
         .max(prev_ms)
@@ -693,7 +693,7 @@ pub(crate) struct PromotionRecord {
     pub source: String,
     pub target: String,
     pub version_label: String,
-    pub at: chrono::DateTime<chrono::Utc>,
+    pub at: jiff::Timestamp,
 }
 
 /// Snapshot of an env's pre-deploy state, captured by `spawn_action`
@@ -708,7 +708,7 @@ pub(crate) struct DeploySnapshot {
     /// Capture timestamp. Available for "snapshot taken Xs ago"
     /// status messages on `:rollback` (already used by cmd_rollback)
     /// + future UI surfacing of how stale a snapshot is.
-    pub taken_at: chrono::DateTime<chrono::Utc>,
+    pub taken_at: jiff::Timestamp,
 }
 
 /// In-flight auto-rollback watchdog state. Inserted at deploy
@@ -728,8 +728,8 @@ pub(crate) struct ArmedWatchdog {
     /// load-bearing for a future "show armed countdown with target"
     /// surface.
     pub target_label: String,
-    pub armed_at: chrono::DateTime<chrono::Utc>,
-    pub deadline_at: chrono::DateTime<chrono::Utc>,
+    pub armed_at: jiff::Timestamp,
+    pub deadline_at: jiff::Timestamp,
 }
 
 /// In-flight `--wait-for-green` tracker. Populated when the
@@ -743,8 +743,8 @@ pub(crate) struct ArmedWatchdog {
 pub(crate) struct WatchingDeploy {
     pub env_name: String,
     pub target_label: String,
-    pub armed_at: chrono::DateTime<chrono::Utc>,
-    pub deadline_at: chrono::DateTime<chrono::Utc>,
+    pub armed_at: jiff::Timestamp,
+    pub deadline_at: jiff::Timestamp,
 }
 
 /// A captured undo entry — the reverse-action of a single
@@ -769,7 +769,7 @@ pub(crate) struct UndoEntry {
     /// undo toast can read "undoing: keypair foo" rather than the
     /// generic "option-settings update".
     pub original_summary: String,
-    pub captured_at: chrono::DateTime<chrono::Utc>,
+    pub captured_at: jiff::Timestamp,
 }
 
 /// Cap on the undo-history deque. Bounds memory while still
@@ -790,7 +790,7 @@ pub(crate) struct DeployFreeze {
     /// toast so the operator (or a teammate sharing the terminal)
     /// knows why the lock is on.
     pub reason: String,
-    pub frozen_at: chrono::DateTime<chrono::Utc>,
+    pub frozen_at: jiff::Timestamp,
 }
 
 /// Session-scoped incident mode set by `:incident START "headline"`.
@@ -805,7 +805,7 @@ pub(crate) struct Incident {
     /// Operator-supplied headline (e.g. "checkout 5xx spike").
     /// Empty string when none was given.
     pub headline: String,
-    pub started_at: chrono::DateTime<chrono::Utc>,
+    pub started_at: jiff::Timestamp,
 }
 
 impl DeploySnapshot {
@@ -817,7 +817,7 @@ impl DeploySnapshot {
         format!(
             "{}|{}",
             self.previous_version_label,
-            self.taken_at.to_rfc3339()
+            crate::util::rfc3339(self.taken_at)
         )
     }
 
@@ -836,9 +836,7 @@ impl DeploySnapshot {
         if label.is_empty() {
             return None;
         }
-        let taken_at = chrono::DateTime::parse_from_rfc3339(ts_str.trim())
-            .ok()?
-            .with_timezone(&chrono::Utc);
+        let taken_at = (ts_str.trim()).parse::<jiff::Timestamp>().ok()?;
         Some(Self {
             previous_version_label: label.to_string(),
             taken_at,

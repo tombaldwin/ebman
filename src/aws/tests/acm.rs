@@ -55,9 +55,11 @@ async fn the_listener_cert_probe_reads_each_certificate_once() {
     use aws_sdk_acm::types::{CertificateDetail, CertificateStatus, RenewalStatus, RenewalSummary};
     // Whole seconds, as ACM's dates are: a fraction would round 12 days
     // down to 11.
-    let now = chrono::DateTime::from_timestamp(chrono::Utc::now().timestamp(), 0).expect("now");
+    let now = jiff::Timestamp::from_second(jiff::Timestamp::now().as_second()).expect("now");
     let in_days = move |d: i64| {
-        aws_smithy_types::DateTime::from_secs((now + chrono::Duration::days(d)).timestamp())
+        aws_smithy_types::DateTime::from_secs(
+            (now + jiff::SignedDuration::from_hours(24 * d)).as_second(),
+        )
     };
     let soon = mock!(aws_sdk_acm::Client::describe_certificate)
         .match_requests(|r| {
@@ -120,7 +122,8 @@ async fn the_listener_cert_probe_reads_each_certificate_once() {
     assert_eq!(c.renewal.as_deref(), Some("FAILED"));
     assert!(c.broken(), "a failed renewal");
     // Read an hour after it expired: -1 days, not "expires in 0 days".
-    let later = now + chrono::Duration::days(12) + chrono::Duration::hours(1);
+    let later =
+        now + jiff::SignedDuration::from_hours(24 * 12) + jiff::SignedDuration::from_hours(1);
     let expired = probe(
         &client,
         &opts("arn:aws:acm:us-east-1:123456789012:certificate/soon"),
@@ -191,10 +194,8 @@ fn only_acm_certificates_are_listed_in_any_partition() {
 #[test]
 fn days_left_round_down_so_an_expired_certificate_is_negative() {
     use crate::aws::acm::days_until;
-    let now = chrono::DateTime::parse_from_rfc3339("2026-11-12T12:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
-    let at = |h: i64| now + chrono::Duration::hours(h);
+    let now = "2026-11-12T12:00:00Z".parse::<jiff::Timestamp>().unwrap();
+    let at = |h: i64| now + jiff::SignedDuration::from_hours(h);
     assert_eq!(days_until(at(-1), now), -1, "expired an hour ago");
     assert_eq!(days_until(at(1), now), 0);
     assert_eq!(days_until(at(24), now), 1);

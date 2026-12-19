@@ -427,11 +427,8 @@ impl App {
                     head.and_then(|h| h.created),
                 )
             });
-            let results: Vec<(
-                String,
-                Option<String>,
-                Option<chrono::DateTime<chrono::Utc>>,
-            )> = join_all(futs).await;
+            let results: Vec<(String, Option<String>, Option<jiff::Timestamp>)> =
+                join_all(futs).await;
             let _ = tx.send(AppMsg::AppLatestVersions { gen, results });
         });
     }
@@ -1073,12 +1070,12 @@ impl App {
                 // By region and name: under a fan-out the other region's
                 // same-named env must not decide whether this one's
                 // unattended rollback fires.
-                let armed: Vec<(EnvKey, chrono::DateTime<chrono::Utc>)> = self
+                let armed: Vec<(EnvKey, jiff::Timestamp)> = self
                     .armed_watchdogs
                     .iter()
                     .map(|(env, w)| (env.clone(), w.deadline_at))
                     .collect();
-                let now = chrono::Utc::now();
+                let now = jiff::Timestamp::now();
                 for (key, deadline_at) in armed {
                     let env_name = key.name.clone();
                     let Some((status, health)) = self
@@ -1120,11 +1117,11 @@ impl App {
                 //   2. Deadline passed and env still non-Green → drain,
                 //      pin timeout error (operator decides next move).
                 //   3. Else → keep watching, re-check next refresh.
-                let watching: Vec<(EnvKey, chrono::DateTime<chrono::Utc>, String, u64)> = self
+                let watching: Vec<(EnvKey, jiff::Timestamp, String, u64)> = self
                     .watching_deploys
                     .iter()
                     .map(|(env, w)| {
-                        let secs = (w.deadline_at - w.armed_at).num_seconds().max(0) as u64;
+                        let secs = (w.deadline_at - w.armed_at).as_secs().max(0) as u64;
                         (env.clone(), w.deadline_at, w.target_label.clone(), secs)
                     })
                     .collect();
@@ -1178,7 +1175,7 @@ impl App {
                 self.arm_loading_linger();
                 self.load_state = LoadState::Idle;
                 self.loading_since = None;
-                self.last_refresh = Some(chrono::Utc::now());
+                self.last_refresh = Some(jiff::Timestamp::now());
                 // A successful refresh resets the throttle back-off so the
                 // next throttle (if any) starts again from the base interval.
                 //

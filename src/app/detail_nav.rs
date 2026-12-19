@@ -18,15 +18,15 @@ enum RefreshTrigger {
 
 /// How long a top-errors answer stands when the App tab is merely
 /// opened again.
-const TOP_ERRORS_FRESH: chrono::TimeDelta = chrono::TimeDelta::minutes(5);
+const TOP_ERRORS_FRESH: jiff::SignedDuration = jiff::SignedDuration::from_mins(5);
 
 /// Whether a refresh runs the top-errors query, which is billed per GB
 /// scanned: always when asked, on opening only past [`TOP_ERRORS_FRESH`]
 /// (or with no answer yet), and never on the auto-refresh tick.
 fn top_errors_due(
     trigger: RefreshTrigger,
-    fetched_at: Option<chrono::DateTime<chrono::Utc>>,
-    now: chrono::DateTime<chrono::Utc>,
+    fetched_at: Option<jiff::Timestamp>,
+    now: jiff::Timestamp,
 ) -> bool {
     match trigger {
         RefreshTrigger::Asked => true,
@@ -127,7 +127,7 @@ impl App {
         let Some(detail) = self.detail.as_ref() else {
             return;
         };
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         let items = crate::app::health_items(detail, now);
         let Some(item) = items.get(detail.health_cursor).copied() else {
             return;
@@ -139,7 +139,14 @@ impl App {
                 };
                 let when = ev
                     .at
-                    .map(|t| t.with_timezone(&chrono::Local).to_string())
+                    // The shape the other event-detail view uses. jiff's
+                    // own Display appends the zone's IANA name in
+                    // brackets, which is noise in a one-line header.
+                    .map(|t| {
+                        t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                            .strftime("%Y-%m-%d %H:%M:%S %Z")
+                            .to_string()
+                    })
                     .unwrap_or_else(|| "?".into());
                 let body = format!(
                     "{when}\n[{}]  {}\n\n{}\n\nesc / q to close",
@@ -251,7 +258,7 @@ impl App {
             DetailTab::Health => {
                 // Cursor wraps over the interactive items list; see
                 // `health_items` for the enumeration order.
-                let now = chrono::Utc::now();
+                let now = jiff::Timestamp::now();
                 let n = crate::app::health_items(detail, now).len() as i32;
                 if n == 0 {
                     return;
@@ -455,7 +462,7 @@ impl App {
             .as_ref()
             .and_then(|d| d.app_tab.top_errors.ready())
             .map(|t| t.fetched_at);
-        if top_errors_due(trigger, fetched_at, chrono::Utc::now()) {
+        if top_errors_due(trigger, fetched_at, jiff::Timestamp::now()) {
             self.spawn_detail_top_errors(env_name.clone());
         }
         // No config yet: find what the env uses, kept for the
@@ -621,7 +628,7 @@ impl App {
             &detail.events,
             detail.events_level,
             detail.events_window,
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         );
         let n = visible.len();
         if n == 0 {
@@ -648,8 +655,8 @@ mod tests {
 
     #[test]
     fn top_errors_runs_when_asked_on_opening_once_stale_and_never_on_the_tick() {
-        let now = chrono::DateTime::from_timestamp(10_000, 0).unwrap();
-        let just_now = Some(now - chrono::TimeDelta::seconds(10));
+        let now = jiff::Timestamp::new(10_000, 0).ok().unwrap();
+        let just_now = Some(now - jiff::SignedDuration::from_secs(10));
         let at_fresh = Some(now - TOP_ERRORS_FRESH);
         let due = |t, at| top_errors_due(t, at, now);
         assert!(due(RefreshTrigger::Asked, just_now), "^R always");

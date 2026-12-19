@@ -268,7 +268,7 @@ pub(crate) fn escape_value(s: &str) -> String {
 /// in the same order as the input.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct AuditFilter<'a> {
-    pub since: Option<chrono::DateTime<chrono::Utc>>,
+    pub since: Option<jiff::Timestamp>,
     pub env: Option<&'a str>,
     pub rule: Option<&'a str>,
     pub action: Option<&'a str>,
@@ -277,8 +277,8 @@ pub(crate) struct AuditFilter<'a> {
 impl<'a> AuditFilter<'a> {
     pub(crate) fn matches(&self, entry: &AuditEntry) -> bool {
         if let Some(since) = self.since {
-            if let Ok(when) = chrono::DateTime::parse_from_rfc3339(&entry.when) {
-                if when.with_timezone(&chrono::Utc) < since {
+            if let Ok(when) = entry.when.parse::<jiff::Timestamp>() {
+                if when < since {
                     return false;
                 }
             } else {
@@ -1280,7 +1280,7 @@ fn write_audit_line(account: Option<&str>, profile: Option<&str>, region: &str, 
     }
     let path = dir.join("audit.log");
     rotate_if_oversize(&path, AUDIT_LOG_MAX_BYTES);
-    let when = chrono::Utc::now().to_rfc3339();
+    let when = crate::util::rfc3339(jiff::Timestamp::now());
     // The header fields go through `escape_value` too. `account` and
     // `region` are AWS-constrained, but `profile` is whatever the
     // operator named a section in `~/.aws/config` — free text, and
@@ -1315,7 +1315,7 @@ fn write_audit_line_raw(tail: &str) {
     }
     let path = dir.join("audit.log");
     rotate_if_oversize(&path, AUDIT_LOG_MAX_BYTES);
-    let when = chrono::Utc::now().to_rfc3339();
+    let when = crate::util::rfc3339(jiff::Timestamp::now());
     let line = format!("{when}{tail}\n");
     use std::io::Write;
     if let Ok(mut f) = crate::util::open_append_secure(&path) {
@@ -1782,9 +1782,7 @@ mod tests {
             parse_audit_line("2026-05-27T08:00:00Z\tregion=r\tstage=s action=A target=t").unwrap(),
             parse_audit_line("2026-05-27T11:00:00Z\tregion=r\tstage=s action=A target=t").unwrap(),
         ];
-        let cutoff = chrono::DateTime::parse_from_rfc3339("2026-05-27T10:00:00Z")
-            .unwrap()
-            .with_timezone(&chrono::Utc);
+        let cutoff = "2026-05-27T10:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let filter = AuditFilter {
             since: Some(cutoff),
             ..Default::default()
@@ -2761,9 +2759,9 @@ mod parser_properties {
         assert!(!f.matches(&worker));
 
         // since: an entry exactly on the cutoff is IN the window.
-        let cutoff = chrono::DateTime::parse_from_rfc3339(t0)
-            .expect("fixed timestamp parses")
-            .with_timezone(&chrono::Utc);
+        let cutoff = t0
+            .parse::<jiff::Timestamp>()
+            .expect("fixed timestamp parses");
         let f = super::AuditFilter {
             since: Some(cutoff),
             ..Default::default()

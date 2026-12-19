@@ -127,7 +127,7 @@ impl App {
                     MsgKind::Info => "[i]",
                     MsgKind::Error => "[!]",
                 };
-                let when = ts.format("%H:%M:%S");
+                let when = ts.strftime("%H:%M:%S");
                 format!("{when}  {sev}  {text}")
             })
             .collect::<Vec<_>>()
@@ -297,11 +297,11 @@ impl App {
             inst.health, inst.color
         ));
         if let Some(t) = inst.launched_at {
-            let age = chrono::Utc::now().signed_duration_since(t);
+            let age = jiff::Timestamp::now().duration_since(t);
             body.push_str(&format!(
                 "Launched          {}  (up {})\n",
-                t.format("%Y-%m-%d %H:%M UTC"),
-                humanize_short_age(age.to_std().unwrap_or_default())
+                t.strftime("%Y-%m-%d %H:%M UTC"),
+                humanize_short_age(age.try_into().unwrap_or_default())
             ));
         }
         if !inst.causes.is_empty() {

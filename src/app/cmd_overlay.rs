@@ -265,7 +265,7 @@ impl App {
             // Time range from --window (default 1h). The Insights API
             // caps queries at 15 minutes server-side so even pathologically
             // expensive queries terminate.
-            let end_ms = chrono::Utc::now().timestamp_millis();
+            let end_ms = jiff::Timestamp::now().as_millisecond();
             let start_ms = end_ms - window_ms;
             match aws
                 .run_insights_query(&groups, start_ms, end_ms, &query)

@@ -157,16 +157,13 @@ impl EventWindow {
 
     /// Oldest timestamp that still passes, given `now`. `None` means
     /// "no cutoff" (the `All` variant).
-    pub(crate) fn cutoff(
-        self,
-        now: chrono::DateTime<chrono::Utc>,
-    ) -> Option<chrono::DateTime<chrono::Utc>> {
+    pub(crate) fn cutoff(self, now: jiff::Timestamp) -> Option<jiff::Timestamp> {
         let dur = match self {
             Self::All => return None,
-            Self::H1 => chrono::Duration::hours(1),
-            Self::H6 => chrono::Duration::hours(6),
-            Self::D1 => chrono::Duration::days(1),
-            Self::D7 => chrono::Duration::days(7),
+            Self::H1 => jiff::SignedDuration::from_hours(1),
+            Self::H6 => jiff::SignedDuration::from_hours(6),
+            Self::D1 => jiff::SignedDuration::from_hours(24),
+            Self::D7 => jiff::SignedDuration::from_hours(24 * 7),
         };
         Some(now - dur)
     }
@@ -181,7 +178,7 @@ pub(crate) fn filter_event_indices(
     events: &[EbEvent],
     level: EventLevel,
     window: EventWindow,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Vec<usize> {
     let floor = level.rank();
     let cutoff = window.cutoff(now);
@@ -650,13 +647,10 @@ impl DetailState {
 ///
 /// Returned in render order so the cursor maps 1-to-1 with what the
 /// operator sees on screen.
-pub(crate) fn health_items(
-    detail: &DetailState,
-    now: chrono::DateTime<chrono::Utc>,
-) -> Vec<HealthItem> {
+pub(crate) fn health_items(detail: &DetailState, now: jiff::Timestamp) -> Vec<HealthItem> {
     let mut out: Vec<HealthItem> = Vec::new();
     // Events section — mirror the renderer's filter (severity + recency).
-    let cutoff = now - chrono::Duration::minutes(30);
+    let cutoff = now - jiff::SignedDuration::from_mins(30);
     for (idx, e) in detail.events.iter().enumerate() {
         if out
             .iter()
@@ -728,7 +722,7 @@ mod tests {
 
     fn mk_event(sev: &str, mins_ago: i64) -> EbEvent {
         EbEvent {
-            at: Some(chrono::Utc::now() - chrono::Duration::minutes(mins_ago)),
+            at: Some(jiff::Timestamp::now() - jiff::SignedDuration::from_mins(mins_ago)),
             env: "poly-prod".into(),
             application: "poly".into(),
             message: "test".into(),
@@ -816,7 +810,7 @@ mod tests {
             mk_event("WARN", 5),
             mk_event("DEBUG", 1), // filtered out
         ];
-        let items = health_items(&d, chrono::Utc::now());
+        let items = health_items(&d, jiff::Timestamp::now());
         assert_eq!(items.len(), 2);
         assert!(matches!(items[0], HealthItem::Event { event_idx: 0 }));
         // INFO at idx 1 filtered → next event-item is the WARN at idx 2.
@@ -830,7 +824,7 @@ mod tests {
             mk_event("ERROR", 5),  // included
             mk_event("ERROR", 45), // outside window
         ];
-        let items = health_items(&d, chrono::Utc::now());
+        let items = health_items(&d, jiff::Timestamp::now());
         assert_eq!(items.len(), 1);
     }
 
@@ -844,7 +838,7 @@ mod tests {
             mk_instance("i-4", "Red"),
             mk_instance("i-5", "Red"), // 4th red — should not show (cap=3)
         ];
-        let items = health_items(&d, chrono::Utc::now());
+        let items = health_items(&d, jiff::Timestamp::now());
         assert_eq!(items.len(), 3);
         // Should pick the first 3 reds by index: 0, 2, 3.
         assert!(matches!(items[0], HealthItem::Instance { instance_idx: 0 }));
@@ -862,7 +856,7 @@ mod tests {
             dlq_stats: Some(QueueStats::default()),
             dlq_origin: Some(DlqOrigin::Reported),
         };
-        let items = health_items(&d, chrono::Utc::now());
+        let items = health_items(&d, jiff::Timestamp::now());
         assert_eq!(items.len(), 2);
         assert_eq!(items[0], HealthItem::MainQueue);
         assert_eq!(items[1], HealthItem::Dlq);
@@ -881,7 +875,7 @@ mod tests {
             dlq_stats: Some(QueueStats::default()),
             dlq_origin: Some(DlqOrigin::Reported),
         };
-        let items = health_items(&d, chrono::Utc::now());
+        let items = health_items(&d, jiff::Timestamp::now());
         assert!(items.is_empty());
     }
 
@@ -899,7 +893,7 @@ mod tests {
             dlq_stats: Some(QueueStats::default()),
             dlq_origin: Some(DlqOrigin::Reported),
         };
-        let items = health_items(&d, chrono::Utc::now());
+        let items = health_items(&d, jiff::Timestamp::now());
         assert!(matches!(items[0], HealthItem::Event { .. }));
         assert!(matches!(items[1], HealthItem::Instance { .. }));
         assert_eq!(items[2], HealthItem::MainQueue);
@@ -927,15 +921,15 @@ mod tests {
         assert_eq!(EventWindow::default(), EventWindow::All);
         assert_eq!(EventWindow::All.next(), EventWindow::H1);
         assert_eq!(EventWindow::D7.next(), EventWindow::All);
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         assert_eq!(EventWindow::All.cutoff(now), None);
         assert_eq!(
             EventWindow::H1.cutoff(now),
-            Some(now - chrono::Duration::hours(1))
+            Some(now - jiff::SignedDuration::from_hours(1))
         );
         assert_eq!(
             EventWindow::D7.cutoff(now),
-            Some(now - chrono::Duration::days(7))
+            Some(now - jiff::SignedDuration::from_hours(24 * 7))
         );
     }
 
@@ -948,7 +942,7 @@ mod tests {
             mk_event("ERROR", 3),
             mk_event("DEBUG", 4),
         ];
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         // All → every event.
         assert_eq!(
             filter_event_indices(&events, EventLevel::All, EventWindow::All, now).len(),
@@ -973,7 +967,7 @@ mod tests {
             mk_event("INFO", 120),         // 2 h ago
             mk_event("INFO", 60 * 24 * 3), // 3 days ago
         ];
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         // 1h window → only the 10-min-old event.
         assert_eq!(
             filter_event_indices(&events, EventLevel::All, EventWindow::H1, now),
@@ -1172,7 +1166,7 @@ mod tests {
         let mut e = mk_event("INFO", 0);
         e.at = None;
         let events = vec![e];
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         assert_eq!(
             filter_event_indices(&events, EventLevel::All, EventWindow::H1, now),
             vec![0]

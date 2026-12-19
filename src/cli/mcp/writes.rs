@@ -1567,7 +1567,7 @@ impl Server {
                     util::json_string(&action.description),
                     action
                         .window_start
-                        .map(|t| util::json_string(&t.to_rfc3339()))
+                        .map(|t| util::json_string(&crate::util::rfc3339(t)))
                         .unwrap_or_else(|| "null".into()),
                 );
                 managed_action = Some((action.id, action.description));

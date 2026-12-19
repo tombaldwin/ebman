@@ -37,8 +37,6 @@
 
 use std::collections::HashMap;
 
-use chrono::{TimeZone, Utc};
-
 use crate::app::App;
 use crate::aws::{
     AppVersion, CwAlarm, DlqOrigin, EnvHealth, EnvInstanceCounts, Environment, Event as EbEvent,
@@ -49,8 +47,9 @@ use crate::aws::{
 /// runs so VHS recordings show the same "Last refresh" / event
 /// timestamps every time. Picked as a recent-but-stable wall-clock
 /// instant so age fields read sensibly.
-fn fixture_now() -> chrono::DateTime<chrono::Utc> {
-    Utc.with_ymd_and_hms(2026, 5, 24, 14, 30, 0).unwrap()
+fn fixture_now() -> jiff::Timestamp {
+    // 2026-05-24T14:30:00Z.
+    jiff::Timestamp::constant(1_779_633_000, 0)
 }
 
 /// Build the six-env fleet. Order matters — it's the on-screen sort
@@ -76,7 +75,7 @@ pub(crate) fn envs() -> Vec<Environment> {
                 arn: Some(format!(
                     "arn:aws:elasticbeanstalk:us-east-1:123456789012:environment/poly/{name}"
                 )),
-                updated: Some(now - chrono::Duration::minutes(minutes_ago)),
+                updated: Some(now - jiff::SignedDuration::from_mins(minutes_ago)),
                 id: Some(format!(
                     "e-{:08x}",
                     name.bytes()
@@ -239,7 +238,7 @@ pub(crate) fn managed_actions_for(
             description:
                 "New platform version: Node.js 20 running on 64bit Amazon Linux 2023/6.1.1".into(),
             status: "Scheduled".into(),
-            window_start: Some(now + chrono::Duration::hours(6)),
+            window_start: Some(now + jiff::SignedDuration::from_hours(6)),
         }],
         vec![crate::aws::ManagedActionRecord {
             id: "demo-ma-0000".into(),
@@ -249,8 +248,11 @@ pub(crate) fn managed_actions_for(
             status: "Failed".into(),
             failure_type: "RollbackSuccessful".into(),
             failure_description: "Health checks failed on the new instances; rolled back.".into(),
-            executed: Some(now - chrono::Duration::days(7)),
-            finished: Some(now - chrono::Duration::days(7) + chrono::Duration::minutes(25)),
+            executed: Some(now - jiff::SignedDuration::from_hours(24 * 7)),
+            finished: Some(
+                now - jiff::SignedDuration::from_hours(24 * 7)
+                    + jiff::SignedDuration::from_mins(25),
+            ),
         }],
     )
 }
@@ -331,7 +333,7 @@ pub(crate) fn deploys_for_app(app_name: &str) -> Vec<AppVersion> {
     let mk = |label: &str, desc: &str, ago_min: i64| AppVersion {
         label: label.into(),
         description: desc.into(),
-        created: Some(now - chrono::Duration::minutes(ago_min)),
+        created: Some(now - jiff::SignedDuration::from_mins(ago_min)),
     };
     vec![
         mk("build-825", "feat: new dashboard widget", 12),
@@ -373,7 +375,7 @@ pub(crate) fn dlq_messages_for_env(env_name: &str) -> Vec<QueueMessage> {
             receipt_handle: "AQEBdemo0001".into(),
             body: "elasticbeanstalk scheduled job".into(),
             receive_count: 4,
-            sent_at: Some(fixture_now() - chrono::Duration::hours(9)),
+            sent_at: Some(fixture_now() - jiff::SignedDuration::from_hours(9)),
             // The raw form of the task below. Present so the restore
             // and resend paths — which carry attributes, not just the
             // body — are exercisable without AWS.
@@ -398,7 +400,10 @@ pub(crate) fn dlq_messages_for_env(env_name: &str) -> Vec<QueueMessage> {
                 name: Some("Remove unattended jobs".into()),
                 path: Some("/STCleanupUnattendedJobs.do".into()),
                 scheduled_time_raw: Some("2026-05-24 06:04:00 UTC".into()),
-                scheduled_at: Utc.with_ymd_and_hms(2026, 5, 24, 6, 4, 0).single(),
+                scheduled_at: jiff::civil::datetime(2026, 5, 24, 6, 4, 0, 0)
+                    .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                    .ok()
+                    .map(|utc| utc.timestamp()),
             }),
         },
         QueueMessage {
@@ -406,7 +411,7 @@ pub(crate) fn dlq_messages_for_env(env_name: &str) -> Vec<QueueMessage> {
             receipt_handle: "AQEBdemo0002".into(),
             body: "{\"job\":\"reindex\",\"tenant\":\"acme\",\"attempt\":3}".into(),
             receive_count: 3,
-            sent_at: Some(fixture_now() - chrono::Duration::hours(2)),
+            sent_at: Some(fixture_now() - jiff::SignedDuration::from_hours(2)),
             // No attributes at all: the ordinary-queue shape.
             attributes: Vec::new(),
             // Not an EB task: no `beanstalk.sqsd.*` attributes. Renders
@@ -485,7 +490,7 @@ pub(crate) fn instances_for(env_name: &str) -> Vec<Instance> {
         causes: Vec::new(),
         instance_type: "t3.medium".into(),
         availability_zone: az.into(),
-        launched_at: Some(now - chrono::Duration::minutes(ago_min)),
+        launched_at: Some(now - jiff::SignedDuration::from_mins(ago_min)),
         // Shaped by health so the App tab's instance rows tell the same
         // story as the colour: a Red instance is slow and failing.
         app_stats: Some(match color {
@@ -554,7 +559,7 @@ pub(crate) fn instances_for(env_name: &str) -> Vec<Instance> {
 fn events() -> Vec<EbEvent> {
     let now = fixture_now();
     let mk = |env: &str, msg: &str, sev: &str, version: Option<&str>, ago: i64| EbEvent {
-        at: Some(now - chrono::Duration::minutes(ago)),
+        at: Some(now - jiff::SignedDuration::from_mins(ago)),
         env: env.into(),
         application: "poly".into(),
         message: msg.into(),
@@ -790,12 +795,22 @@ pub(crate) fn install(app: &mut App) {
     // When the demo started, not the fixture's clock: that was months
     // back by the time anyone ran it, and the header read
     // `Last: 10720501s ago` beside data that never refreshes anyway.
-    app.last_refresh = Some(chrono::Utc::now());
+    app.last_refresh = Some(jiff::Timestamp::now());
     app.rebuild_view();
 }
 
 #[cfg(test)]
 mod tests {
+    /// The anchor is a bare epoch second, so the date it stands for is
+    /// pinned here rather than trusted to the comment beside it.
+    #[test]
+    fn the_fixture_anchor_is_the_documented_instant() {
+        assert_eq!(
+            crate::util::rfc3339(super::fixture_now()),
+            "2026-05-24T14:30:00+00:00"
+        );
+    }
+
     use super::*;
 
     /// `:why` in demo tells each colour's story whole: status, colour,

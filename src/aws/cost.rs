@@ -84,11 +84,11 @@ impl AwsClient {
         // Trailing window — end is "today" (exclusive in Cost Explorer)
         // so the inclusive Start is 30 days ago. Cost Explorer dates
         // are ISO-8601 (YYYY-MM-DD) in UTC.
-        let now = chrono::Utc::now().date_naive();
-        let start = (now - chrono::Duration::days(30))
-            .format("%Y-%m-%d")
+        let now = jiff::Timestamp::now();
+        let start = (now - jiff::SignedDuration::from_hours(24 * 30))
+            .strftime("%Y-%m-%d")
             .to_string();
-        let end = now.format("%Y-%m-%d").to_string();
+        let end = now.strftime("%Y-%m-%d").to_string();
         let time_period = DateInterval::builder()
             .start(start)
             .end(end)

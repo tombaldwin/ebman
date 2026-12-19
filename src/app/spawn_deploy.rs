@@ -166,7 +166,7 @@ impl App {
         // convention as the local-path flow so the audit log + version list
         // are consistent across the two sources.
         let label = explicit_label
-            .unwrap_or_else(|| derive_version_label(&key, chrono::Utc::now().timestamp()));
+            .unwrap_or_else(|| derive_version_label(&key, jiff::Timestamp::now().as_second()));
         let env_name = env.name.clone();
         let app_name = env.application.clone();
         let region = self.region_for(&env);
@@ -358,7 +358,7 @@ impl App {
         // Derive label if the operator didn't pin one. We use the filename
         // basename + a unix timestamp so re-deploys don't collide.
         let label = explicit_label
-            .unwrap_or_else(|| derive_version_label(&resolved, chrono::Utc::now().timestamp()));
+            .unwrap_or_else(|| derive_version_label(&resolved, jiff::Timestamp::now().as_second()));
         let env_name = env.name.clone();
         let app_name = env.application.clone();
         let region = self.region_for(&env);

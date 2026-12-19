@@ -893,7 +893,7 @@ impl App {
                         unchecked = crate::aws::listener_unchecked_cert_arns(&options);
                         for arn in crate::aws::listener_cert_arns(&options) {
                             certs.push(
-                                aws.describe_certificate(&arn, chrono::Utc::now())
+                                aws.describe_certificate(&arn, jiff::Timestamp::now())
                                     .await
                                     .map_err(|e| {
                                         format!("{arn}: {}", flatten_err("describe_certificate", e))
@@ -1050,9 +1050,11 @@ pub(crate) fn format_listener_certs(
             Ok(c) => {
                 let when = match (c.not_after, c.days_left) {
                     (Some(t), Some(d)) if d < 0 => {
-                        format!("EXPIRED {} ({} days ago)", t.format("%Y-%m-%d"), -d)
+                        format!("EXPIRED {} ({} days ago)", t.strftime("%Y-%m-%d"), -d)
                     }
-                    (Some(t), Some(d)) => format!("expires {} (in {d} days)", t.format("%Y-%m-%d")),
+                    (Some(t), Some(d)) => {
+                        format!("expires {} (in {d} days)", t.strftime("%Y-%m-%d"))
+                    }
                     _ => "no expiry on record".to_string(),
                 };
                 let renewal = c

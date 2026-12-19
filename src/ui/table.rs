@@ -31,15 +31,15 @@ pub(crate) fn draw_apps_table(f: &mut Frame, area: Rect, app: &mut App) {
     )
     .height(1);
 
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let rows: Vec<Row> = app
         .caches
         .applications
         .iter()
         .enumerate()
         .map(|(i, a)| {
-            let age = |d: Option<chrono::DateTime<chrono::Utc>>| -> String {
-                d.map(|t| humanize_age(now.signed_duration_since(t)))
+            let age = |d: Option<jiff::Timestamp>| -> String {
+                d.map(|t| humanize_age(now.duration_since(t)))
                     .unwrap_or_else(|| "—".into())
             };
             // LATEST = "label · 2h ago" once `latest_version_label` lands
@@ -54,7 +54,7 @@ pub(crate) fn draw_apps_table(f: &mut Frame, area: Rect, app: &mut App) {
                         Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
                     ),
                     Span::styled(
-                        format!("  {}", humanize_age(now.signed_duration_since(created))),
+                        format!("  {}", humanize_age(now.duration_since(created))),
                         Style::default().fg(age_color(Some(created), now, &theme)),
                     ),
                 ])),
@@ -464,7 +464,7 @@ pub(crate) struct CellCtx<'a> {
     pub name_cell: Cell<'a>,
     pub age: String,
     pub color: Color,
-    pub now: chrono::DateTime<chrono::Utc>,
+    pub now: jiff::Timestamp,
 }
 
 /// One table cell for `label` in the row `ctx` describes.
@@ -777,7 +777,7 @@ pub(crate) fn draw_table(f: &mut Frame, area: Rect, app: &mut App) {
         None
     };
     let display = app.display_rows();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let mut env_idx: usize = 0;
     let rows: Vec<Row> = display
         .iter()
@@ -803,7 +803,7 @@ pub(crate) fn draw_table(f: &mut Frame, area: Rect, app: &mut App) {
                     .unwrap_or(theme.text);
                 let age = e
                     .updated
-                    .map(|u| humanize_age(now.signed_duration_since(u)))
+                    .map(|u| humanize_age(now.duration_since(u)))
                     .unwrap_or_else(|| "—".into());
 
                 let display_name = app
@@ -839,10 +839,12 @@ pub(crate) fn draw_table(f: &mut Frame, area: Rect, app: &mut App) {
                 // longer than 30 days (sleeping env that may be on stale runtime).
                 let (drift_glyph, drift_color) = match e.updated {
                     Some(u) => {
-                        let dur = now.signed_duration_since(u);
-                        if dur < chrono::Duration::hours(24) && dur > chrono::Duration::zero() {
+                        let dur = now.duration_since(u);
+                        if dur < jiff::SignedDuration::from_hours(24)
+                            && dur > jiff::SignedDuration::ZERO
+                        {
                             (glyph(app.theme.icons, "◆ ", "# "), theme.title_alt)
-                        } else if dur > chrono::Duration::days(30) {
+                        } else if dur > jiff::SignedDuration::from_hours(24 * 30) {
                             (glyph(app.theme.icons, "◇ ", "o "), theme.muted)
                         } else {
                             ("", theme.text)

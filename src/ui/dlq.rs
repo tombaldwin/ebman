@@ -63,14 +63,14 @@ pub(crate) fn draw_dlq(f: &mut Frame, area: Rect, app: &mut App) {
         .block(block);
         f.render_widget(p, chunks[1]);
     } else {
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         let items: Vec<ListItem> = dlq
             .messages
             .iter()
             .map(|m| {
                 let age = m
                     .sent_at
-                    .map(|t| humanize_age(now.signed_duration_since(t)))
+                    .map(|t| humanize_age(now.duration_since(t)))
                     .unwrap_or_else(|| "—".into());
                 // Char-safe truncation: the body is arbitrary producer
                 // data, and a byte slice at 80 panics mid-draw when a

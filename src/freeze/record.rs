@@ -11,7 +11,7 @@ pub(super) const ENDED_REPORT_HOURS: i64 = 24;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EndedFreeze {
     pub marker: FreezeMarker,
-    pub ended_at: chrono::DateTime<chrono::Utc>,
+    pub ended_at: jiff::Timestamp,
 }
 
 impl EndedFreeze {
@@ -22,21 +22,18 @@ impl EndedFreeze {
             "a fleet freeze ({reason}) ended when its TUI session (pid {}) exited, found at {} \
              — if it should still hold, declare it with `ebman freeze`",
             self.marker.pid,
-            self.ended_at.format("%Y-%m-%d %H:%M UTC")
+            self.ended_at.strftime("%Y-%m-%d %H:%M UTC")
         )
     }
 }
 
 pub(super) fn write_ended_at(path: &Path, m: &FreezeMarker) {
-    if let Err(e) = write_record(path, m, "ended_at", chrono::Utc::now()) {
+    if let Err(e) = write_record(path, m, "ended_at", jiff::Timestamp::now()) {
         tracing::warn!(error = %e, "could not record that a freeze ended with its session");
     }
 }
 
-pub(super) fn read_ended_at(
-    path: &Path,
-    now: chrono::DateTime<chrono::Utc>,
-) -> Option<EndedFreeze> {
+pub(super) fn read_ended_at(path: &Path, now: jiff::Timestamp) -> Option<EndedFreeze> {
     let (marker, ended_at) = read_record(path, "ended_at")?;
     within(now, ended_at, ENDED_REPORT_HOURS * 3600).then_some(EndedFreeze { marker, ended_at })
 }
@@ -51,13 +48,13 @@ pub(crate) const THAW_HOLDS_MINS: i64 = 30;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ThawedFreeze {
     pub marker: FreezeMarker,
-    pub thawed_at: chrono::DateTime<chrono::Utc>,
+    pub thawed_at: jiff::Timestamp,
 }
 
 impl ThawedFreeze {
     /// When `freeze_fleet` may declare again.
-    pub(crate) fn holds_until(&self) -> chrono::DateTime<chrono::Utc> {
-        self.thawed_at + chrono::Duration::minutes(THAW_HOLDS_MINS)
+    pub(crate) fn holds_until(&self) -> jiff::Timestamp {
+        self.thawed_at + jiff::SignedDuration::from_mins(THAW_HOLDS_MINS)
     }
 
     /// One line for `ebman thaw`, `ebman freeze --status` and `doctor`.
@@ -66,17 +63,13 @@ impl ThawedFreeze {
             "a fleet freeze ({}) was lifted at {}; an agent's `freeze_fleet` is refused \
              until {}",
             self.marker.reason_or_default(),
-            self.thawed_at.format("%Y-%m-%d %H:%M UTC"),
-            self.holds_until().format("%H:%M UTC")
+            self.thawed_at.strftime("%Y-%m-%d %H:%M UTC"),
+            self.holds_until().strftime("%H:%M UTC")
         )
     }
 }
 
-pub(super) fn write_thawed_at(
-    path: &Path,
-    m: &FreezeMarker,
-    thawed_at: chrono::DateTime<chrono::Utc>,
-) {
+pub(super) fn write_thawed_at(path: &Path, m: &FreezeMarker, thawed_at: jiff::Timestamp) {
     if let Err(e) = write_record(path, m, "thawed_at", thawed_at) {
         // Said, not swallowed: without the record an agent can freeze
         // again at once, which is the loop this exists to stop.
@@ -86,10 +79,7 @@ pub(super) fn write_thawed_at(
 
 /// `None` for a missing or unreadable record, as for a corrupt marker:
 /// no hold, which only gives an agent back the tool it had.
-pub(super) fn read_thawed_at(
-    path: &Path,
-    now: chrono::DateTime<chrono::Utc>,
-) -> Option<ThawedFreeze> {
+pub(super) fn read_thawed_at(path: &Path, now: jiff::Timestamp) -> Option<ThawedFreeze> {
     let (marker, thawed_at) = read_record(path, "thawed_at")?;
     within(now, thawed_at, THAW_HOLDS_MINS * 60).then_some(ThawedFreeze { marker, thawed_at })
 }
@@ -105,7 +95,7 @@ fn write_record(
     path: &Path,
     m: &FreezeMarker,
     key: &str,
-    when: chrono::DateTime<chrono::Utc>,
+    when: jiff::Timestamp,
 ) -> std::io::Result<()> {
     let mut v = serde_json::json!({
         "pid": m.pid,
@@ -114,7 +104,7 @@ fn write_record(
         "at": m.at,
         "persistent": m.persistent,
     });
-    v[key] = serde_json::Value::String(when.to_rfc3339());
+    v[key] = serde_json::Value::String(crate::util::rfc3339(when));
     if let Some(agent) = &m.agent {
         v["agent"] = serde_json::Value::String(agent.clone());
     }
@@ -134,23 +124,17 @@ fn write_record(
 
 /// The marker and the `key` timestamp a record holds; `None` when either
 /// is missing or unreadable.
-fn read_record(path: &Path, key: &str) -> Option<(FreezeMarker, chrono::DateTime<chrono::Utc>)> {
+fn read_record(path: &Path, key: &str) -> Option<(FreezeMarker, jiff::Timestamp)> {
     let text = std::fs::read_to_string(path).ok()?;
     let marker = parse_marker(&text)?;
     let v: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let when = chrono::DateTime::parse_from_rfc3339(v.get(key)?.as_str()?)
-        .ok()?
-        .with_timezone(&chrono::Utc);
+    let when = (v.get(key)?.as_str()?).parse::<jiff::Timestamp>().ok()?;
     Some((marker, when))
 }
 
 /// Is `when` less than `secs` ago? Bounded below too: a record from the
 /// future (a clock stepped back, a record copied from another host)
 /// held until the clock passed it, however far that was.
-fn within(
-    now: chrono::DateTime<chrono::Utc>,
-    when: chrono::DateTime<chrono::Utc>,
-    secs: i64,
-) -> bool {
-    (-START_SLACK_SECS..secs).contains(&now.signed_duration_since(when).num_seconds())
+fn within(now: jiff::Timestamp, when: jiff::Timestamp, secs: i64) -> bool {
+    (-START_SLACK_SECS..secs).contains(&now.duration_since(when).as_secs())
 }

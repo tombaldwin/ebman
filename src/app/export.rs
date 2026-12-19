@@ -117,7 +117,7 @@ impl App {
             };
             let updated = e
                 .updated
-                .map(|u| format!("\"{}\"", u.to_rfc3339()))
+                .map(|u| format!("\"{}\"", crate::util::rfc3339(u)))
                 .unwrap_or_else(|| "null".into());
             rows.push(format!(
                 "  {{\"name\":\"{}\",\"application\":\"{}\",\"tier\":\"{}\",\"status\":\"{}\",\"health\":\"{}\",\"platform\":\"{}\",\"version\":\"{}\",\"cname\":\"{}\",\"updated\":{}}}",
@@ -157,7 +157,7 @@ impl App {
             } else {
                 e.cname.clone()
             };
-            let updated = e.updated.map(|u| u.to_rfc3339()).unwrap_or_default();
+            let updated = e.updated.map(crate::util::rfc3339).unwrap_or_default();
             out.push_str(&format!(
                 "| {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
                 md_escape(&e.name),
@@ -316,7 +316,7 @@ impl App {
             } else {
                 e.cname.clone()
             };
-            let updated = e.updated.map(|u| u.to_rfc3339()).unwrap_or_default();
+            let updated = e.updated.map(crate::util::rfc3339).unwrap_or_default();
             out.push_str(&format!(
                 "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
                 e.name,

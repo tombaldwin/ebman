@@ -10,7 +10,7 @@ use super::*;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Event {
-    pub at: Option<DateTime<Utc>>,
+    pub at: Option<jiff::Timestamp>,
     pub env: String,
     pub application: String,
     pub message: String,
@@ -30,7 +30,7 @@ pub(crate) struct Instance {
     pub causes: Vec<String>,
     pub instance_type: String,
     pub availability_zone: String,
-    pub launched_at: Option<DateTime<Utc>>,
+    pub launched_at: Option<jiff::Timestamp>,
     /// Enhanced health's last window (usually 10s) for this instance.
     /// `None` without enhanced health, or before the agent reports.
     pub app_stats: Option<InstanceAppStats>,
@@ -97,7 +97,7 @@ pub(crate) struct EnvHealth {
     /// are failing with HTTP 5xx". Empty means enhanced health named
     /// none, which is not the same as not having asked.
     pub causes: Vec<String>,
-    pub refreshed_at: Option<DateTime<Utc>>,
+    pub refreshed_at: Option<jiff::Timestamp>,
     /// Over EB's last window, usually 10 seconds. `None` when EB
     /// reported no application metrics at all.
     pub requests_per_sec: Option<f64>,
@@ -126,7 +126,7 @@ pub(crate) fn env_health_from(
         causes: out.causes().to_vec(),
         refreshed_at: out
             .refreshed_at()
-            .and_then(|d| DateTime::from_timestamp(d.secs(), d.subsec_nanos())),
+            .and_then(|d| jiff::Timestamp::new(d.secs(), d.subsec_nanos() as i32).ok()),
         requests_per_sec: app.map(|a| match a.duration() {
             Some(d) if d > 0 => f64::from(a.request_count()) / f64::from(d),
             _ => f64::from(a.request_count()),
@@ -153,7 +153,7 @@ pub(crate) struct ManagedAction {
     pub status: String,
     /// When the maintenance window that will run it opens. `None` for one
     /// that is already running, or that EB gave no window for.
-    pub window_start: Option<DateTime<Utc>>,
+    pub window_start: Option<jiff::Timestamp>,
 }
 
 /// One managed update EB ran, or tried to
@@ -170,8 +170,8 @@ pub(crate) struct ManagedActionRecord {
     /// `InvalidEnvironmentState`, `PermissionsError`.
     pub failure_type: String,
     pub failure_description: String,
-    pub executed: Option<DateTime<Utc>>,
-    pub finished: Option<DateTime<Utc>>,
+    pub executed: Option<jiff::Timestamp>,
+    pub finished: Option<jiff::Timestamp>,
 }
 
 /// Whether `env` has an update to abort: only while it is Updating.
@@ -277,7 +277,7 @@ pub(crate) fn event_severity_rank(severity: &str) -> Option<u8> {
 /// and one with a severity EB never uses passes nothing but `None`.
 pub(crate) fn event_passes(
     e: &Event,
-    since: Option<DateTime<Utc>>,
+    since: Option<jiff::Timestamp>,
     min_severity: Option<u8>,
 ) -> bool {
     let recent = match (since, e.at) {
@@ -409,8 +409,8 @@ pub(crate) const MANAGED_HISTORY_MAX: i32 = 10;
 
 fn smithy_time(
     d: Option<&aws_sdk_elasticbeanstalk::primitives::DateTime>,
-) -> Option<DateTime<Utc>> {
-    d.and_then(|d| DateTime::from_timestamp(d.secs(), d.subsec_nanos()))
+) -> Option<jiff::Timestamp> {
+    d.and_then(|d| jiff::Timestamp::new(d.secs(), d.subsec_nanos() as i32).ok())
 }
 
 pub(crate) fn managed_action_from(
@@ -462,8 +462,8 @@ pub(crate) struct Application {
     /// Surfaced in the `:apps-info` overlay (in operator timezone)
     /// alongside `date_updated`. Was orphaned briefly when the apps
     /// table dropped its CREATED column in 0.3.3.
-    pub date_created: Option<DateTime<Utc>>,
-    pub date_updated: Option<DateTime<Utc>>,
+    pub date_created: Option<jiff::Timestamp>,
+    pub date_updated: Option<jiff::Timestamp>,
     pub version_count: usize,
     pub templates: Vec<String>,
     /// Newest application version's label (from `DescribeApplicationVersions`,
@@ -473,7 +473,7 @@ pub(crate) struct Application {
     /// this field, not the application-level `date_updated`.
     pub latest_version_label: Option<String>,
     /// `date_created` of the newest application version.
-    pub latest_version_created: Option<DateTime<Utc>>,
+    pub latest_version_created: Option<jiff::Timestamp>,
 }
 
 #[derive(Clone, Debug)]
@@ -489,7 +489,7 @@ pub(crate) struct CustomPlatform {
 pub(crate) struct AppVersion {
     pub label: String,
     pub description: String,
-    pub created: Option<DateTime<Utc>>,
+    pub created: Option<jiff::Timestamp>,
 }
 
 #[derive(Clone, Debug)]
@@ -512,7 +512,7 @@ pub(crate) struct Environment {
     pub cname: String,
     pub version_label: String,
     pub arn: Option<String>,
-    pub updated: Option<DateTime<Utc>>,
+    pub updated: Option<jiff::Timestamp>,
     /// Internal EB environment ID (e.g. `e-abcdef1234`). Required by APIs
     /// that snapshot config from a live env (CreateConfigurationTemplate).
     pub id: Option<String>,
@@ -682,7 +682,7 @@ pub(super) fn map_env(e: aws_sdk_elasticbeanstalk::types::EnvironmentDescription
         arn: e.environment_arn,
         updated: e
             .date_updated
-            .and_then(|d| DateTime::from_timestamp(d.secs(), d.subsec_nanos())),
+            .and_then(|d| jiff::Timestamp::new(d.secs(), d.subsec_nanos() as i32).ok()),
         id: e.environment_id,
         region: None,
     }
@@ -776,8 +776,10 @@ where
 ///
 /// `>` is load-bearing: with `<` this returns the OLDEST, and
 /// `:upgrade` offers a downgrade as the newest available platform.
-pub(crate) fn newest_date(dates: impl IntoIterator<Item = DateTime<Utc>>) -> Option<DateTime<Utc>> {
-    let mut latest: Option<DateTime<Utc>> = None;
+pub(crate) fn newest_date(
+    dates: impl IntoIterator<Item = jiff::Timestamp>,
+) -> Option<jiff::Timestamp> {
+    let mut latest: Option<jiff::Timestamp> = None;
     for d in dates {
         if latest.is_none_or(|l| d > l) {
             latest = Some(d);
@@ -1262,7 +1264,7 @@ pub(crate) enum TailProgress {
 }
 
 /// One tail sample EB has on file: instance, pre-signed URL, when taken.
-pub(crate) type TailSample = (String, String, Option<DateTime<Utc>>);
+pub(crate) type TailSample = (String, String, Option<jiff::Timestamp>);
 
 /// How far a sample may predate our request and still be its answer:
 /// slack for a clock behind EB's, far short of an earlier request's.
@@ -1271,8 +1273,8 @@ const TAIL_CLOCK_SLACK_SECS: i64 = 30;
 /// Whether a sample taken at `taken` answers a request made at
 /// `requested`: no earlier than the request, less the clock slack. The
 /// one cut-off for both keeping a sample and suspecting the clock. Pure.
-fn sample_is_fresh(taken: DateTime<Utc>, requested: DateTime<Utc>) -> bool {
-    taken >= requested - chrono::Duration::seconds(TAIL_CLOCK_SLACK_SECS)
+fn sample_is_fresh(taken: jiff::Timestamp, requested: jiff::Timestamp) -> bool {
+    taken >= requested - jiff::SignedDuration::from_secs(TAIL_CLOCK_SLACK_SECS)
 }
 
 /// This request's samples, newest per instance: one taken before
@@ -1280,9 +1282,9 @@ fn sample_is_fresh(taken: DateTime<Utc>, requested: DateTime<Utc>) -> bool {
 /// request's — the pre-deploy tail, read as the newest lines. Pure.
 pub(crate) fn fresh_samples(
     samples: Vec<TailSample>,
-    requested: DateTime<Utc>,
+    requested: jiff::Timestamp,
 ) -> Vec<(String, String)> {
-    let mut newest: Vec<(String, String, DateTime<Utc>)> = Vec::new();
+    let mut newest: Vec<(String, String, jiff::Timestamp)> = Vec::new();
     for (id, url, taken) in samples {
         let Some(taken) = taken.filter(|t| sample_is_fresh(*t, requested)) else {
             continue;
@@ -1448,7 +1450,7 @@ impl AwsClient {
             .map(|e| Event {
                 at: e
                     .event_date
-                    .and_then(|d| DateTime::from_timestamp(d.secs(), d.subsec_nanos())),
+                    .and_then(|d| jiff::Timestamp::new(d.secs(), d.subsec_nanos() as i32).ok()),
                 env: e.environment_name.unwrap_or_default(),
                 application: e.application_name.unwrap_or_default(),
                 message: e.message.unwrap_or_default(),
@@ -2232,7 +2234,7 @@ impl AwsClient {
         let template = format!(
             "__ebman-clone-{}-{}",
             target_env_name,
-            chrono::Utc::now().timestamp()
+            jiff::Timestamp::now().as_second()
         );
         self.client
             .create_configuration_template()
@@ -2421,8 +2423,8 @@ impl AwsClient {
     pub(crate) async fn latest_platform_version_date(
         &self,
         version_arns: &[String],
-    ) -> Result<Option<DateTime<Utc>>> {
-        let mut dates: Vec<DateTime<Utc>> = Vec::with_capacity(version_arns.len());
+    ) -> Result<Option<jiff::Timestamp>> {
+        let mut dates: Vec<jiff::Timestamp> = Vec::with_capacity(version_arns.len());
         for arn in version_arns {
             let resp = self
                 .client
@@ -2434,7 +2436,7 @@ impl AwsClient {
             if let Some(d) = resp
                 .platform_description
                 .and_then(|d| d.date_created)
-                .and_then(|t| DateTime::<Utc>::from_timestamp(t.secs(), t.subsec_nanos()))
+                .and_then(|t| jiff::Timestamp::new(t.secs(), t.subsec_nanos() as i32).ok())
             {
                 dates.push(d);
             }
@@ -2494,7 +2496,7 @@ impl AwsClient {
                 description: v.description.unwrap_or_default(),
                 created: v
                     .date_created
-                    .and_then(|d| DateTime::from_timestamp(d.secs(), d.subsec_nanos())),
+                    .and_then(|d| jiff::Timestamp::new(d.secs(), d.subsec_nanos() as i32).ok()),
             });
         }
         out.sort_by_key(|v| std::cmp::Reverse(v.created));
@@ -2683,7 +2685,7 @@ impl AwsClient {
         for info in resp.environment_info.unwrap_or_default() {
             let taken = info
                 .sample_timestamp
-                .and_then(|t| DateTime::from_timestamp(t.secs(), t.subsec_nanos()));
+                .and_then(|t| jiff::Timestamp::new(t.secs(), t.subsec_nanos() as i32).ok());
             if let (Some(id), Some(url)) = (info.ec2_instance_id, info.message) {
                 out.push((id, url, taken));
             }
@@ -2711,7 +2713,7 @@ impl AwsClient {
         F: Fn(String) -> Fut,
         Fut: std::future::Future<Output = Result<String>>,
     {
-        let requested = Utc::now();
+        let requested = jiff::Timestamp::now();
         self.request_env_info_tail(env_name).await?;
         progress(TailProgress::Polling(0));
         // Instances upload at their own pace: once one has, keep polling
@@ -2842,7 +2844,7 @@ impl AwsClient {
                 availability_zone: i.availability_zone.unwrap_or_default(),
                 launched_at: i
                     .launched_at
-                    .and_then(|d| DateTime::from_timestamp(d.secs(), d.subsec_nanos())),
+                    .and_then(|d| jiff::Timestamp::new(d.secs(), d.subsec_nanos() as i32).ok()),
             })
             .collect();
         Ok(instances)
@@ -2942,10 +2944,10 @@ impl AwsClient {
                 description: a.description.unwrap_or_default(),
                 date_created: a
                     .date_created
-                    .and_then(|d| DateTime::from_timestamp(d.secs(), d.subsec_nanos())),
+                    .and_then(|d| jiff::Timestamp::new(d.secs(), d.subsec_nanos() as i32).ok()),
                 date_updated: a
                     .date_updated
-                    .and_then(|d| DateTime::from_timestamp(d.secs(), d.subsec_nanos())),
+                    .and_then(|d| jiff::Timestamp::new(d.secs(), d.subsec_nanos() as i32).ok()),
                 version_count: a.versions.map(|v| v.len()).unwrap_or(0),
                 templates: a.configuration_templates.unwrap_or_default(),
                 // Filled in by a follow-up `list_application_versions` fan-out.

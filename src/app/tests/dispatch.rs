@@ -269,7 +269,7 @@ async fn cmd_undo_with_no_op_reverse_surfaces_clearly() {
         to_set: vec![],
         to_remove: vec![],
         original_summary: "keypair foo".into(),
-        captured_at: chrono::Utc::now(),
+        captured_at: jiff::Timestamp::now(),
     });
     app.execute_command("undo");
     let status = app.status_message.as_deref().unwrap_or("");
@@ -310,7 +310,7 @@ async fn cmd_undo_uses_display_row_index_not_envs_vec_index() {
         )],
         to_remove: vec![],
         original_summary: "keypair foo".into(),
-        captured_at: chrono::Utc::now(),
+        captured_at: jiff::Timestamp::now(),
     });
     // Pre-undo: cursor on prod-api (display row 0). After
     // dispatch the cursor should be restored.
@@ -349,7 +349,7 @@ async fn cmd_undo_reaches_an_env_the_filter_hides() {
         to_set: vec![("ns".into(), "k".into(), "v".into())],
         to_remove: vec![],
         original_summary: "keypair foo".into(),
-        captured_at: chrono::Utc::now(),
+        captured_at: jiff::Timestamp::now(),
     });
     let path = crate::util::cache_dir().join("audit.log");
     let before = std::fs::read_to_string(&path).unwrap_or_default();
@@ -375,7 +375,7 @@ async fn cmd_undo_refuses_when_target_env_no_longer_visible() {
         to_set: vec![("ns".into(), "k".into(), "v".into())],
         to_remove: vec![],
         original_summary: "keypair foo".into(),
-        captured_at: chrono::Utc::now(),
+        captured_at: jiff::Timestamp::now(),
     });
     app.execute_command("undo");
     let err = app.error_message.as_deref().unwrap_or("");
@@ -471,7 +471,7 @@ async fn dispatch_auto_rollback_also_drains_watching_deploys() {
         home_key("prod"),
         DeploySnapshot {
             previous_version_label: "build-820".into(),
-            taken_at: chrono::Utc::now(),
+            taken_at: jiff::Timestamp::now(),
         },
     );
     app.armed_watchdogs.insert(
@@ -479,8 +479,8 @@ async fn dispatch_auto_rollback_also_drains_watching_deploys() {
         ArmedWatchdog {
             env_name: "prod".into(),
             target_label: "build-820".into(),
-            armed_at: chrono::Utc::now(),
-            deadline_at: chrono::Utc::now() - chrono::Duration::seconds(1),
+            armed_at: jiff::Timestamp::now(),
+            deadline_at: jiff::Timestamp::now() - jiff::SignedDuration::from_secs(1),
         },
     );
     app.watching_deploys.insert(
@@ -488,8 +488,8 @@ async fn dispatch_auto_rollback_also_drains_watching_deploys() {
         WatchingDeploy {
             env_name: "prod".into(),
             target_label: "build-900".into(),
-            armed_at: chrono::Utc::now(),
-            deadline_at: chrono::Utc::now() + chrono::Duration::seconds(300),
+            armed_at: jiff::Timestamp::now(),
+            deadline_at: jiff::Timestamp::now() + jiff::SignedDuration::from_secs(300),
         },
     );
     app.dispatch_auto_rollback(home_key("prod"), "Red".into());
@@ -509,21 +509,21 @@ async fn apply_refresh_dispatches_rollback_when_deadline_passed_and_env_non_gree
     // The decision uses the freshly-applied env health, eliminating
     // the stale-cache race the inline-dispatch shape had.
     let mut app = test_app();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     app.armed_watchdogs.insert(
         home_key("prod"),
         ArmedWatchdog {
             env_name: "prod".into(),
             target_label: "build-old".into(),
-            armed_at: now - chrono::Duration::seconds(600),
-            deadline_at: now - chrono::Duration::seconds(1),
+            armed_at: now - jiff::SignedDuration::from_secs(600),
+            deadline_at: now - jiff::SignedDuration::from_secs(1),
         },
     );
     app.deploy_snapshots.insert(
         home_key("prod"),
         DeploySnapshot {
             previous_version_label: "build-old".into(),
-            taken_at: now - chrono::Duration::seconds(600),
+            taken_at: now - jiff::SignedDuration::from_secs(600),
         },
     );
     let pending_before = app.pending_actions.len();
@@ -3728,7 +3728,7 @@ async fn an_auto_rollback_completes_its_own_pending_row() {
         home_key("prod"),
         DeploySnapshot {
             previous_version_label: "build-820".into(),
-            taken_at: chrono::Utc::now(),
+            taken_at: jiff::Timestamp::now(),
         },
     );
     app.dispatch_auto_rollback(home_key("prod"), "Red".into());

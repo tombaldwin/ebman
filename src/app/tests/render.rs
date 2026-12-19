@@ -30,19 +30,19 @@ fn view_mode_labels() {
 
 #[test]
 fn render_promotions_orders_newest_first_and_includes_version() {
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let records = vec![
         crate::app::PromotionRecord {
             source: "staging".into(),
             target: "uat".into(),
             version_label: "v1.4.2".into(),
-            at: now - chrono::Duration::hours(2),
+            at: now - jiff::SignedDuration::from_hours(2),
         },
         crate::app::PromotionRecord {
             source: "uat".into(),
             target: "prod".into(),
             version_label: "v1.4.2".into(),
-            at: now - chrono::Duration::minutes(5),
+            at: now - jiff::SignedDuration::from_mins(5),
         },
     ];
     let body = crate::app::render_promotions(&records, now);
@@ -462,19 +462,19 @@ async fn ascii_icon_mode_renders_no_decorative_unicode() {
     app.multi_selected.insert(home_key("api-prod"));
     app.incident = Some(crate::app::Incident {
         headline: "checkout 5xx".into(),
-        started_at: chrono::Utc::now(),
+        started_at: jiff::Timestamp::now(),
     });
     app.update_available = Some(crate::update_check::LatestRelease {
         version: "9.9.9".into(),
     });
-    app.sso_expiry = Some(chrono::Utc::now() + chrono::Duration::minutes(30));
+    app.sso_expiry = Some(jiff::Timestamp::now() + jiff::SignedDuration::from_mins(30));
     app.armed_watchdogs.insert(
         home_key("api-prod"),
         crate::app::ArmedWatchdog {
             env_name: "api-prod".into(),
             target_label: "v1".into(),
-            armed_at: chrono::Utc::now(),
-            deadline_at: chrono::Utc::now() + chrono::Duration::minutes(5),
+            armed_at: jiff::Timestamp::now(),
+            deadline_at: jiff::Timestamp::now() + jiff::SignedDuration::from_mins(5),
         },
     );
     app.watching_deploys.insert(
@@ -482,8 +482,8 @@ async fn ascii_icon_mode_renders_no_decorative_unicode() {
         crate::app::WatchingDeploy {
             env_name: "api-staging".into(),
             target_label: "v1".into(),
-            armed_at: chrono::Utc::now(),
-            deadline_at: chrono::Utc::now() + chrono::Duration::minutes(9),
+            armed_at: jiff::Timestamp::now(),
+            deadline_at: jiff::Timestamp::now() + jiff::SignedDuration::from_mins(9),
         },
     );
     app.rebuild_view();
@@ -532,14 +532,14 @@ async fn the_anomaly_badge_is_ascii_at_its_call_site_too() {
     detail.metrics_request = Default::default();
     // A flat baseline then a spike — the shape `series_anomaly_label`
     // fires on for a 5xx series.
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     detail.metrics = vec![crate::aws::MetricSeries {
         id: "req5xx".into(),
         label: "5xx".into(),
         points: (0..6)
             .map(|i| {
                 let v = if i == 5 { 99.0 } else { 1.0 };
-                (now - chrono::Duration::minutes(6 - i as i64), v)
+                (now - jiff::SignedDuration::from_mins(6 - i as i64), v)
             })
             .collect(),
     }];
@@ -1050,7 +1050,7 @@ async fn an_active_freeze_is_advertised_and_says_when_the_data_went_stale() {
     // current.
     let mut app = test_app();
     app.frozen = true;
-    app.last_refresh = Some(chrono::Utc::now());
+    app.last_refresh = Some(jiff::Timestamp::now());
     app.rebuild_view();
     let fresh = render(&mut app, 160, 24);
     assert!(
@@ -1058,7 +1058,7 @@ async fn an_active_freeze_is_advertised_and_says_when_the_data_went_stale() {
         "a fresh freeze reads FROZEN; got:\n{fresh}"
     );
 
-    app.last_refresh = Some(chrono::Utc::now() - chrono::Duration::minutes(10));
+    app.last_refresh = Some(jiff::Timestamp::now() - jiff::SignedDuration::from_mins(10));
     app.rebuild_view();
     let stale = render(&mut app, 160, 24);
     assert!(
@@ -1074,7 +1074,7 @@ async fn a_declared_incident_shows_its_headline_in_the_header() {
     let mut app = test_app();
     app.incident = Some(crate::app::Incident {
         headline: "checkout 5xx spike".into(),
-        started_at: chrono::Utc::now(),
+        started_at: jiff::Timestamp::now(),
     });
     app.rebuild_view();
     let frame = render(&mut app, 160, 24);
@@ -1095,7 +1095,7 @@ async fn an_incident_without_a_headline_still_announces_itself() {
     let mut app = test_app();
     app.incident = Some(crate::app::Incident {
         headline: String::new(),
-        started_at: chrono::Utc::now(),
+        started_at: jiff::Timestamp::now(),
     });
     app.rebuild_view();
     let frame = render(&mut app, 160, 24);
@@ -1127,7 +1127,7 @@ async fn the_sso_pill_counts_down_and_disappears_once_expired() {
     // names SSO anyway. Showing a stale countdown would be worse than
     // showing nothing.
     let mut app = test_app();
-    app.sso_expiry = Some(chrono::Utc::now() + chrono::Duration::minutes(30));
+    app.sso_expiry = Some(jiff::Timestamp::now() + jiff::SignedDuration::from_mins(30));
     app.rebuild_view();
     let soon = render(&mut app, 160, 24);
     assert!(
@@ -1140,7 +1140,7 @@ async fn the_sso_pill_counts_down_and_disappears_once_expired() {
     // read 2h, since a few microseconds have already elapsed). Rounding
     // down is the right direction for a credential warning — it never
     // tells the operator they have more time than they do.
-    app.sso_expiry = Some(chrono::Utc::now() + chrono::Duration::minutes(209));
+    app.sso_expiry = Some(jiff::Timestamp::now() + jiff::SignedDuration::from_mins(209));
     app.rebuild_view();
     let hours = render(&mut app, 160, 24);
     assert!(
@@ -1148,7 +1148,7 @@ async fn the_sso_pill_counts_down_and_disappears_once_expired() {
         "3h29m remaining reads as 3h, rounded down; got:\n{hours}"
     );
 
-    app.sso_expiry = Some(chrono::Utc::now() - chrono::Duration::minutes(1));
+    app.sso_expiry = Some(jiff::Timestamp::now() - jiff::SignedDuration::from_mins(1));
     app.rebuild_view();
     let gone = render(&mut app, 160, 24);
     assert!(
@@ -1304,8 +1304,8 @@ async fn the_watcher_pills_switch_between_singular_and_plural() {
     let arm = |env: &str, mins: i64| crate::app::ArmedWatchdog {
         env_name: env.into(),
         target_label: "v1".into(),
-        armed_at: chrono::Utc::now(),
-        deadline_at: chrono::Utc::now() + chrono::Duration::minutes(mins),
+        armed_at: jiff::Timestamp::now(),
+        deadline_at: jiff::Timestamp::now() + jiff::SignedDuration::from_mins(mins),
     };
     app.armed_watchdogs
         .insert(home_key("api-prod"), arm("api-prod", 5));
@@ -1422,8 +1422,8 @@ async fn a_stale_build_is_flagged_and_a_fresh_one_is_not() {
     // build installed yesterday is the fastest way to teach someone to
     // ignore the header. A week before today rather than a fixed date:
     // the fixed one went stale itself once the calendar passed it.
-    let week_old = (chrono::Utc::now() - chrono::Duration::days(7))
-        .format("%Y-%m-%d")
+    let week_old = (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24 * 7))
+        .strftime("%Y-%m-%d")
         .to_string();
     app.release_date = Some(Box::leak(week_old.into_boxed_str()));
     app.rebuild_view();
@@ -1769,8 +1769,8 @@ async fn the_watching_pill_pluralises_too() {
     let watch = |env: &str, mins: i64| crate::app::WatchingDeploy {
         env_name: env.into(),
         target_label: "v1".into(),
-        armed_at: chrono::Utc::now(),
-        deadline_at: chrono::Utc::now() + chrono::Duration::minutes(mins),
+        armed_at: jiff::Timestamp::now(),
+        deadline_at: jiff::Timestamp::now() + jiff::SignedDuration::from_mins(mins),
     };
     app.watching_deploys
         .insert(home_key("api-prod"), watch("api-prod", 5));
@@ -1800,11 +1800,7 @@ fn the_deploy_preview_warns_only_when_the_candidate_is_genuinely_older() {
     // run carry the same `created`. A warning that fires on the normal
     // case is one operators learn to click through.
     use crate::aws::AppVersion;
-    let at = |s: &str| {
-        chrono::DateTime::parse_from_rfc3339(s)
-            .expect("valid")
-            .with_timezone(&chrono::Utc)
-    };
+    let at = |s: &str| s.parse::<jiff::Timestamp>().expect("valid");
     let v = |label: &str, created: &str| AppVersion {
         label: label.into(),
         description: String::new(),
@@ -1954,12 +1950,7 @@ async fn chrome_follows_the_theme_icon_style_on_every_screen() {
 #[tokio::test]
 async fn the_app_tab_draws_series_thresholds_and_config_errors() {
     use crate::app_tab::{AppMetrics, AppSeries, Threshold};
-    let at = |v: f64| {
-        (
-            chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap(),
-            v,
-        )
-    };
+    let at = |v: f64| (jiff::Timestamp::new(1_700_000_000, 0).ok().unwrap(), v);
     let cfg = crate::config::parse(
         "app.api-prod.namespace = \"Shop\"\n\
          app.api-prod.metric.users = \"usersActive|Maximum|count\"\n\
@@ -1996,7 +1987,7 @@ async fn the_app_tab_draws_series_thresholds_and_config_errors() {
             truncated: false,
             unmatched: 3,
             records_scanned: 900,
-            fetched_at: chrono::Utc::now(),
+            fetched_at: jiff::Timestamp::now(),
         }));
     d.cw_alarms.settle_now(Ok(vec![
         alarm("api-prod-5xx", "ALARM"),
@@ -2199,7 +2190,7 @@ async fn the_app_tab_is_ascii_in_ascii_mode() {
     app.rebuild_view();
     press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
     press(&mut app, KeyCode::Tab, KeyModifiers::NONE);
-    let at = |v: f64| (chrono::Utc::now(), v);
+    let at = |v: f64| (jiff::Timestamp::now(), v);
     let alarm = |name: &str, state: &str| crate::aws::CwAlarm {
         name: name.into(),
         state: state.into(),

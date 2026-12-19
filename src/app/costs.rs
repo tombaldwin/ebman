@@ -26,8 +26,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use chrono::{DateTime, Utc};
-
 use super::EnvKey;
 
 #[derive(Debug, Clone, Default)]
@@ -40,7 +38,7 @@ pub(crate) struct Costs {
     complete: bool,
     /// When a COMPLETE walk last landed. `None` means "retry is due" —
     /// which is why a partial walk must not set it.
-    fetched_at: Option<DateTime<Utc>>,
+    fetched_at: Option<jiff::Timestamp>,
     /// Cost Explorer is opt-in (`:cost on`) because it is metered.
     /// Persisted to state.toml.
     enabled: bool,
@@ -57,7 +55,7 @@ impl Costs {
 
     /// A walk that finished. Stamps `fetched_at`, so the result is
     /// cacheable and suppresses a retry until it ages out.
-    pub(crate) fn set_complete<I>(&mut self, rows: I, now: DateTime<Utc>)
+    pub(crate) fn set_complete<I>(&mut self, rows: I, now: jiff::Timestamp)
     where
         I: IntoIterator<Item = (EnvKey, f64)>,
     {
@@ -85,7 +83,7 @@ impl Costs {
     pub(crate) fn restore_cached(
         &mut self,
         by_env: HashMap<String, f64>,
-        fetched_at: Option<DateTime<Utc>>,
+        fetched_at: Option<jiff::Timestamp>,
     ) {
         self.by_env = by_env
             .into_iter()
@@ -121,7 +119,7 @@ impl Costs {
         self.complete
     }
 
-    pub(crate) fn fetched_at(&self) -> Option<DateTime<Utc>> {
+    pub(crate) fn fetched_at(&self) -> Option<jiff::Timestamp> {
         self.fetched_at
     }
 
@@ -178,7 +176,7 @@ mod tests {
     #[test]
     fn a_complete_walk_stamps_and_is_trusted() {
         let mut c = Costs::default();
-        let now = Utc::now();
+        let now = jiff::Timestamp::now();
         c.set_complete(rows(), now);
         assert!(c.is_complete());
         assert_eq!(c.fetched_at(), Some(now));
@@ -189,7 +187,7 @@ mod tests {
     #[test]
     fn a_complete_map_outranks_incoming_partial_data() {
         let mut c = Costs::default();
-        c.set_complete(rows(), Utc::now());
+        c.set_complete(rows(), jiff::Timestamp::now());
         assert!(
             c.partial_would_lose_better_data(),
             "holding complete data, so an incoming partial result must not \
@@ -226,7 +224,7 @@ mod tests {
     #[test]
     fn toggling_enabled_does_not_touch_the_data() {
         let mut c = Costs::default();
-        c.set_complete(rows(), Utc::now());
+        c.set_complete(rows(), jiff::Timestamp::now());
         c.set_enabled(true);
         assert_eq!(c.len(), 2);
         c.set_enabled(false);
@@ -252,7 +250,7 @@ mod tests {
         // completeness, and none that stamps a time on a partial walk.
         assert!(!c.is_complete() && c.fetched_at().is_none());
         // The only route to `complete` also supplies the stamp.
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         c.set_complete([(key("api"), 1.0)], now);
         assert!(c.is_complete() && c.fetched_at() == Some(now));
     }
@@ -263,7 +261,10 @@ mod tests {
     fn the_cache_round_trip_is_by_env() {
         let mut c = Costs::default();
         let eu = EnvKey::new("eu-west-2", "api");
-        c.set_complete([(key("api"), 12.5), (eu.clone(), 3.0)], Utc::now());
+        c.set_complete(
+            [(key("api"), 12.5), (eu.clone(), 3.0)],
+            jiff::Timestamp::now(),
+        );
         let mut cached = c.to_cache_map();
         assert_eq!(cached.get("eu-west-2/api"), Some(&3.0));
         cached.insert("legacy-bare-name".into(), 9.0);

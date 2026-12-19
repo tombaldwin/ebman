@@ -319,31 +319,31 @@ fn series_anomaly_handles_short_series() {
 #[test]
 fn age_color_fresh_uses_title_alt() {
     let t = Theme::dark();
-    let now = chrono::Utc::now();
-    let updated = now - chrono::Duration::hours(2);
+    let now = jiff::Timestamp::now();
+    let updated = now - jiff::SignedDuration::from_hours(2);
     assert_eq!(super::age_color(Some(updated), now, &t), t.title_alt);
 }
 
 #[test]
 fn age_color_normal_uses_text() {
     let t = Theme::dark();
-    let now = chrono::Utc::now();
-    let updated = now - chrono::Duration::days(5);
+    let now = jiff::Timestamp::now();
+    let updated = now - jiff::SignedDuration::from_hours(24 * 5);
     assert_eq!(super::age_color(Some(updated), now, &t), t.text);
 }
 
 #[test]
 fn age_color_stale_uses_muted() {
     let t = Theme::dark();
-    let now = chrono::Utc::now();
-    let updated = now - chrono::Duration::days(45);
+    let now = jiff::Timestamp::now();
+    let updated = now - jiff::SignedDuration::from_hours(24 * 45);
     assert_eq!(super::age_color(Some(updated), now, &t), t.muted);
 }
 
 #[test]
 fn age_color_missing_uses_muted() {
     let t = Theme::dark();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     assert_eq!(super::age_color(None, now, &t), t.muted);
 }
 
@@ -353,8 +353,8 @@ fn age_color_future_clock_skew_is_fresh_not_stale() {
     // and the local box), don't classify it as >30d — that would flip
     // the colour straight to muted on a brand-new env.
     let t = Theme::dark();
-    let now = chrono::Utc::now();
-    let updated = now + chrono::Duration::seconds(30);
+    let now = jiff::Timestamp::now();
+    let updated = now + jiff::SignedDuration::from_secs(30);
     assert_eq!(super::age_color(Some(updated), now, &t), t.title_alt);
 }
 
@@ -362,28 +362,35 @@ fn age_color_future_clock_skew_is_fresh_not_stale() {
 fn age_color_boundary_at_24h_is_normal() {
     // Exactly 24h: dur < 24h is false, dur > 30d is false → normal (text).
     let t = Theme::dark();
-    let now = chrono::Utc::now();
-    let updated = now - chrono::Duration::hours(24);
+    let now = jiff::Timestamp::now();
+    let updated = now - jiff::SignedDuration::from_hours(24);
     assert_eq!(super::age_color(Some(updated), now, &t), t.text);
 }
 
 #[test]
 fn humanize_age_buckets() {
-    use chrono::Duration;
-    assert_eq!(humanize_age(Duration::seconds(45)), "45s");
-    assert_eq!(humanize_age(Duration::seconds(120)), "2m");
-    assert_eq!(humanize_age(Duration::seconds(3601)), "1h");
-    assert_eq!(humanize_age(Duration::seconds(2 * 86_400)), "2d");
+    assert_eq!(humanize_age(jiff::SignedDuration::from_secs(45)), "45s");
+    assert_eq!(humanize_age(jiff::SignedDuration::from_secs(120)), "2m");
+    assert_eq!(humanize_age(jiff::SignedDuration::from_secs(3601)), "1h");
+    assert_eq!(
+        humanize_age(jiff::SignedDuration::from_secs(2 * 86_400)),
+        "2d"
+    );
     // Negative durations clamp to 0.
-    assert_eq!(humanize_age(Duration::seconds(-30)), "0s");
+    assert_eq!(humanize_age(jiff::SignedDuration::from_secs(-30)), "0s");
 }
 
 #[test]
 fn format_event_time_renders_each_mode() {
     use crate::app::EventTimeFormat;
-    use chrono::{TimeZone, Utc};
-    let t = Utc.with_ymd_and_hms(2026, 5, 21, 22, 34, 56).unwrap();
-    let now = Utc.with_ymd_and_hms(2026, 5, 21, 22, 39, 56).unwrap();
+    let t = jiff::civil::datetime(2026, 5, 21, 22, 34, 56, 0)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
+    let now = jiff::civil::datetime(2026, 5, 21, 22, 39, 56, 0)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     // UTC: full stamp with trailing Z.
     assert_eq!(
         format_event_time(Some(t), EventTimeFormat::Utc, now),
@@ -400,7 +407,7 @@ fn format_event_time_renders_each_mode() {
 #[test]
 fn format_event_time_handles_missing_timestamp() {
     use crate::app::EventTimeFormat;
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     for mode in [
         EventTimeFormat::Utc,
         EventTimeFormat::Local,
@@ -766,8 +773,8 @@ fn action_glyph_is_distinct_per_action_per_icon_style() {
 #[test]
 fn format_refresh_label_relative_with_recent_refresh() {
     let interval = std::time::Duration::from_secs(15);
-    let last = chrono::Utc::now() - chrono::Duration::seconds(3);
-    let now = chrono::Utc::now();
+    let last = jiff::Timestamp::now() - jiff::SignedDuration::from_secs(3);
+    let now = jiff::Timestamp::now();
     let label = format_refresh_label(Some(last), now, interval);
     // Tolerate ±1s clock jitter in the test.
     assert!(label.starts_with("3s ago") || label.starts_with("2s ago"));
@@ -779,8 +786,8 @@ fn format_refresh_label_clamps_overdue_to_zero() {
     // Refresh was 30s ago with a 15s interval — countdown should
     // clamp to 0 not show a negative number.
     let interval = std::time::Duration::from_secs(15);
-    let now = chrono::Utc::now();
-    let last = now - chrono::Duration::seconds(30);
+    let now = jiff::Timestamp::now();
+    let last = now - jiff::SignedDuration::from_secs(30);
     let label = format_refresh_label(Some(last), now, interval);
     assert!(label.contains("next 0s"), "got {label:?}");
 }
@@ -788,17 +795,24 @@ fn format_refresh_label_clamps_overdue_to_zero() {
 #[test]
 fn format_refresh_label_says_a_long_gap_in_human_units() {
     let interval = std::time::Duration::from_secs(15);
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     for (secs, want) in [(125, "2m ago"), (7_200, "2h ago"), (172_800, "2d ago")] {
-        let label =
-            format_refresh_label(Some(now - chrono::Duration::seconds(secs)), now, interval);
+        let label = format_refresh_label(
+            Some(now - jiff::SignedDuration::from_secs(secs)),
+            now,
+            interval,
+        );
         assert!(label.starts_with(want), "{secs}s: {label}");
     }
 }
 
 #[test]
 fn format_refresh_label_handles_no_prior_refresh() {
-    let label = format_refresh_label(None, chrono::Utc::now(), std::time::Duration::from_secs(15));
+    let label = format_refresh_label(
+        None,
+        jiff::Timestamp::now(),
+        std::time::Duration::from_secs(15),
+    );
     assert_eq!(label, "— · next 15s");
 }
 
@@ -1166,51 +1180,54 @@ fn event_severity_style_marks_the_tail_gap() {
 #[test]
 fn humanize_age_buckets_at_the_boundaries() {
     use crate::ui::events::humanize_age;
-    use chrono::Duration as D;
     for (d, want) in [
-        (D::seconds(0), "0s"),
-        (D::seconds(59), "59s"),
-        (D::seconds(60), "1m"),
-        (D::seconds(3599), "59m"),
-        (D::seconds(3600), "1h"),
-        (D::seconds(86_399), "23h"),
-        (D::seconds(86_400), "1d"),
-        (D::days(9), "9d"),
+        (jiff::SignedDuration::from_secs(0), "0s"),
+        (jiff::SignedDuration::from_secs(59), "59s"),
+        (jiff::SignedDuration::from_secs(60), "1m"),
+        (jiff::SignedDuration::from_secs(3599), "59m"),
+        (jiff::SignedDuration::from_secs(3600), "1h"),
+        (jiff::SignedDuration::from_secs(86_399), "23h"),
+        (jiff::SignedDuration::from_secs(86_400), "1d"),
+        (jiff::SignedDuration::from_hours(24 * 9), "9d"),
     ] {
         assert_eq!(humanize_age(d), want, "at {d}");
     }
     // Negative (clock skew) clamps rather than rendering a negative age.
-    assert_eq!(humanize_age(D::seconds(-5)), "0s");
+    assert_eq!(humanize_age(jiff::SignedDuration::from_secs(-5)), "0s");
 }
 
 #[test]
 fn age_color_bands_by_recency() {
     use crate::ui::events::age_color;
     let theme = crate::theme::Theme::default();
-    let now = chrono::Utc::now();
-    let at = |d: chrono::Duration| age_color(Some(now - d), now, &theme);
+    let now = jiff::Timestamp::now();
+    let at = |d: jiff::SignedDuration| age_color(Some(now - d), now, &theme);
 
     assert_eq!(age_color(None, now, &theme), theme.muted, "never updated");
-    assert_eq!(at(chrono::Duration::hours(1)), theme.title_alt, "fresh");
     assert_eq!(
-        at(chrono::Duration::hours(23)),
+        at(jiff::SignedDuration::from_hours(1)),
+        theme.title_alt,
+        "fresh"
+    );
+    assert_eq!(
+        at(jiff::SignedDuration::from_hours(23)),
         theme.title_alt,
         "still inside the 24h band"
     );
     assert_eq!(
-        at(chrono::Duration::hours(25)),
+        at(jiff::SignedDuration::from_hours(25)),
         theme.text,
         "past a day is ordinary, not fresh"
     );
-    assert_eq!(at(chrono::Duration::days(29)), theme.text);
+    assert_eq!(at(jiff::SignedDuration::from_hours(24 * 29)), theme.text);
     assert_eq!(
-        at(chrono::Duration::days(31)),
+        at(jiff::SignedDuration::from_hours(24 * 31)),
         theme.muted,
         "over a month is stale"
     );
     // A future timestamp (clock skew) reads as fresh rather than stale.
     assert_eq!(
-        age_color(Some(now + chrono::Duration::hours(1)), now, &theme),
+        age_color(Some(now + jiff::SignedDuration::from_hours(1)), now, &theme),
         theme.title_alt
     );
 }
@@ -1285,9 +1302,9 @@ fn micro_bar_is_proportional_and_guards_its_edges() {
 
 #[test]
 fn build_age_counts_whole_days_since_the_release() {
-    let now = chrono::DateTime::parse_from_rfc3339("2026-08-27T12:00:00Z")
-        .expect("fixed instant")
-        .with_timezone(&chrono::Utc);
+    let now = "2026-08-27T12:00:00Z"
+        .parse::<jiff::Timestamp>()
+        .expect("fixed instant");
     assert_eq!(build_age_days("2026-08-27", now), Some(0), "released today");
     assert_eq!(build_age_days("2026-08-20", now), Some(7));
     assert_eq!(build_age_days("2025-08-27", now), Some(365));
@@ -1300,16 +1317,16 @@ fn a_release_date_in_the_future_yields_no_age() {
     // Returning a negative age would render "build is -1d old", and
     // clamping it to 0 would be a quiet lie about a state that should
     // simply not produce a nudge.
-    let now = chrono::DateTime::parse_from_rfc3339("2026-08-27T12:00:00Z")
-        .expect("fixed instant")
-        .with_timezone(&chrono::Utc);
+    let now = "2026-08-27T12:00:00Z"
+        .parse::<jiff::Timestamp>()
+        .expect("fixed instant");
     assert_eq!(build_age_days("2026-08-28", now), None);
     assert_eq!(build_age_days("2030-01-01", now), None);
 }
 
 #[test]
 fn an_unparseable_release_date_yields_no_age() {
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     for bad in ["", "soon", "2026-8-27", "27-08-2026"] {
         assert_eq!(build_age_days(bad, now), None, "accepted {bad:?}");
     }

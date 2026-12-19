@@ -441,7 +441,7 @@ pub(super) fn draw_detail_health(
 ) {
     let theme = &app.theme;
     let env = &detail.env_snapshot;
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let mut lines: Vec<Line> = Vec::new();
     let section = |title: &str| -> Line<'static> {
         Line::from(Span::styled(
@@ -568,7 +568,7 @@ pub(super) fn draw_detail_health(
     if detail.events_request.in_flight() && detail.events.is_empty() {
         lines.push(muted(" fetching events…".into()));
     } else {
-        let cutoff = now - chrono::Duration::minutes(30);
+        let cutoff = now - jiff::SignedDuration::from_mins(30);
         // Filter with the source index so the cursor prefix can match
         // against `HealthItem::Event { event_idx }` later.
         let recent: Vec<(usize, &crate::aws::Event)> = detail
@@ -594,8 +594,12 @@ pub(super) fn draw_detail_health(
         } else {
             for (idx, e) in recent {
                 let when =
-                    e.at.map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
-                        .unwrap_or_else(|| "??:??".into());
+                    e.at.map(|t| {
+                        t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                            .strftime("%H:%M")
+                            .to_string()
+                    })
+                    .unwrap_or_else(|| "??:??".into());
                 // Matches `ui.rs`'s event-severity mapping: FATAL and
                 // ERROR are both red, FATAL bold so it separates from
                 // the errors around it.
@@ -756,7 +760,7 @@ pub(super) fn draw_detail_health(
             for v in vers.iter().take(3) {
                 let when = v
                     .created
-                    .map(|t| humanize_age(now.signed_duration_since(t)))
+                    .map(|t| humanize_age(now.duration_since(t)))
                     .unwrap_or_else(|| "—".into());
                 let when_style = Style::default().fg(age_color(v.created, now, theme));
                 let mut spans = vec![
@@ -851,7 +855,7 @@ pub(super) fn draw_detail_events(
     theme: &Theme,
     time_format: crate::app::EventTimeFormat,
 ) -> u16 {
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     // Severity + time-window filter. Indices map back to the source
     // `detail.events` vec so search-jump / Health drill-in stay valid.
     let visible: Vec<usize> = crate::mode_detail::filter_event_indices(
@@ -1065,7 +1069,7 @@ pub(super) fn draw_detail_instances(
         f.render_widget(p, area);
         return;
     }
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let cursor_idx = detail.instances_cursor;
     let confirming = detail.instance_terminate_confirm.is_some();
     let mut lines: Vec<Line> = Vec::new();
@@ -1089,7 +1093,7 @@ pub(super) fn draw_detail_instances(
     for (idx, i) in detail.instances.iter().enumerate() {
         let age = i
             .launched_at
-            .map(|t| humanize_age(now.signed_duration_since(t)))
+            .map(|t| humanize_age(now.duration_since(t)))
             .unwrap_or_else(|| "—".into());
         let is_cursor = idx == cursor_idx;
         // Full-row bg highlight on cursor, mirroring the main env table's
@@ -1870,8 +1874,8 @@ pub(super) fn draw_detail_config(
     let updated = env
         .updated
         .map(|u| {
-            u.with_timezone(&chrono::Local)
-                .format("%Y-%m-%d %H:%M:%S %Z")
+            u.to_zoned_datetime(jiff::tz::TimeZone::system())
+                .strftime("%Y-%m-%d %H:%M:%S %Z")
                 .to_string()
         })
         .unwrap_or_else(|| "—".into());

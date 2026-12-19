@@ -102,21 +102,19 @@ pub(crate) fn release_date() -> Option<&'static str> {
 /// which happens to anyone building from a checkout on the day of a
 /// release in a timezone ahead of UTC, and is not a thing to warn
 /// about.
-pub(crate) fn build_age_days(
-    release_date: &str,
-    now: chrono::DateTime<chrono::Utc>,
-) -> Option<i64> {
-    let d = chrono::NaiveDate::parse_from_str(release_date, "%Y-%m-%d").ok()?;
-    // chrono accepts `2026-8-27` for `%Y-%m-%d`; the build-time
+pub(crate) fn build_age_days(release_date: &str, now: jiff::Timestamp) -> Option<i64> {
+    let d = jiff::civil::Date::strptime("%Y-%m-%d", release_date).ok()?;
+    // A parser may accept `2026-8-27` for `%Y-%m-%d`; the build-time
     // validator in `release_meta` does not. Two validators that
     // disagree about what a date is, is the drift this codebase keeps
     // paying for, so require the canonical form by round-tripping
     // rather than by restating the shape rules here and letting the
     // copies diverge.
-    if d.format("%Y-%m-%d").to_string() != release_date {
+    if d.strftime("%Y-%m-%d").to_string() != release_date {
         return None;
     }
-    let days = now.date_naive().signed_duration_since(d).num_days();
+    let today = now.to_zoned_datetime(jiff::tz::TimeZone::UTC).date();
+    let days = today.duration_since(d).as_hours() / 24;
     (days >= 0).then_some(days)
 }
 

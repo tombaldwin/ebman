@@ -30,9 +30,9 @@ impl App {
                     }
                     (true, None) => "on (no data yet)".into(),
                     (true, Some(t)) => {
-                        let age = chrono::Utc::now()
-                            .signed_duration_since(t)
-                            .to_std()
+                        let age = jiff::Timestamp::now()
+                            .duration_since(t)
+                            .try_into()
                             .unwrap_or_default();
                         // Reachable with incomplete data: a truncated
                         // walk over a NON-empty map leaves the previous
@@ -103,7 +103,7 @@ impl App {
                 .clone()
                 .unwrap_or_else(|| "unknown".into());
             let cache = crate::cost_cache::load(&account, &self.context.region);
-            let now = chrono::Utc::now();
+            let now = jiff::Timestamp::now();
             let stale = cache.is_stale(now);
             self.costs.restore_cached(cache.costs, cache.fetched_at);
             // Only complete walks are ever persisted, so anything the
@@ -122,8 +122,8 @@ impl App {
                 // nothing but rate-limit pressure. Tell the operator
                 // what they're seeing.
                 let age = now
-                    .signed_duration_since(cache.fetched_at.unwrap_or(now))
-                    .to_std()
+                    .duration_since(cache.fetched_at.unwrap_or(now))
+                    .try_into()
                     .unwrap_or_default();
                 self.status_message = Some(format!(
                     "cost: on — cached ({} ago; AWS refreshes ~24h)",
@@ -149,7 +149,7 @@ impl App {
             );
             return;
         }
-        let body = render_promotions(&self.promotion_history, chrono::Utc::now());
+        let body = render_promotions(&self.promotion_history, jiff::Timestamp::now());
         self.current_overlay = Some(Overlay::TextDump {
             title: format!("promotions ({})", self.promotion_history.len()),
             body,
@@ -188,7 +188,7 @@ impl App {
             self.costs.by_env(),
             &self.context.region,
             self.costs.fetched_at(),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
         );
         self.current_overlay = Some(Overlay::TextDump {
             title: format!("fleet cost ({})", self.context.region),

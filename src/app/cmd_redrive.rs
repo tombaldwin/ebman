@@ -234,7 +234,7 @@ impl App {
         let tx = self.msg_tx.clone();
         let gen = self.generation;
         if self.demo_mode {
-            let body = format_redrives(&Ok(Vec::new()), chrono::Utc::now());
+            let body = format_redrives(&Ok(Vec::new()), jiff::Timestamp::now());
             let _ = tx.send(AppMsg::TextOverlay { gen, title, body });
             return;
         }
@@ -250,7 +250,7 @@ impl App {
                         .map_err(|e| flatten_err("list_redrives", e)),
                 },
             };
-            let body = format_redrives(&tasks, chrono::Utc::now());
+            let body = format_redrives(&tasks, jiff::Timestamp::now());
             let _ = tx.send(AppMsg::TextOverlay { gen, title, body });
         });
     }
@@ -260,7 +260,7 @@ impl App {
 /// none.
 pub(crate) fn format_redrives(
     tasks: &Result<Vec<crate::aws::RedriveTask>, String>,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> String {
     match tasks {
         Err(e) => format!("could not read the redrives: {e}\n"),

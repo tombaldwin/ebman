@@ -351,7 +351,7 @@ async fn peek_messages_asks_for_and_extracts_the_sqsd_task() {
     assert_eq!(task.name.as_deref(), Some("Remove unattended jobs"));
     assert_eq!(task.path.as_deref(), Some("/STCleanupUnattendedJobs.do"));
     assert_eq!(
-        task.scheduled_at.map(|d| d.to_rfc3339()),
+        task.scheduled_at.map(crate::util::rfc3339),
         Some("2026-09-17T06:04:00+00:00".to_string()),
         "and EB's own time format must parse on the way through"
     );

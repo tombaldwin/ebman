@@ -136,7 +136,7 @@ fn ebl002_skips_with_explicit_health_path() {
 #[test]
 fn ebl003_fires_when_env_red_for_over_4h() {
     let mut env = mk_env("prod", "Web", "Red");
-    env.updated = Some(chrono::Utc::now() - chrono::Duration::hours(5));
+    env.updated = Some(jiff::Timestamp::now() - jiff::SignedDuration::from_hours(5));
     let opts: Vec<(String, String, String)> = vec![];
     let issue = EnvRedForExtendedPeriod
         .applies(&ctx(&env, &opts))
@@ -147,7 +147,7 @@ fn ebl003_fires_when_env_red_for_over_4h() {
 #[test]
 fn ebl003_skips_when_recently_red() {
     let mut env = mk_env("prod", "Web", "Red");
-    env.updated = Some(chrono::Utc::now() - chrono::Duration::minutes(30));
+    env.updated = Some(jiff::Timestamp::now() - jiff::SignedDuration::from_mins(30));
     let opts: Vec<(String, String, String)> = vec![];
     assert!(EnvRedForExtendedPeriod.applies(&ctx(&env, &opts)).is_none());
 }
@@ -245,7 +245,7 @@ fn run_rules_sorts_severity_desc_then_id_asc() {
     // EBL005 (Info). Verify the output order: Warn-1, Warn-3,
     // Info-5.
     let mut env = mk_env("prod", "Web", "Red");
-    env.updated = Some(chrono::Utc::now() - chrono::Duration::hours(5));
+    env.updated = Some(jiff::Timestamp::now() - jiff::SignedDuration::from_hours(5));
     let opts = vec![
         mk_opt(
             "aws:elasticbeanstalk:command",
@@ -949,11 +949,11 @@ fn rules_satisfy_trait_invariants() {
     // dlq_depth) — that's fine. The consistency check is what
     // matters: where applies() says No, fix() must too.
     let web_env = Environment {
-        updated: Some(chrono::Utc::now()),
+        updated: Some(jiff::Timestamp::now()),
         ..mk_env("web", "Web", "Green")
     };
     let worker_env = Environment {
-        updated: Some(chrono::Utc::now()),
+        updated: Some(jiff::Timestamp::now()),
         ..mk_env("worker", "Worker", "Green")
     };
     let opts: Vec<(String, String, String)> = vec![];
@@ -1085,12 +1085,23 @@ fn is_prod_named_matches_loosely() {
 
 #[test]
 fn ebl015_fires_on_stale_platforms_only() {
-    use chrono::{Duration, TimeZone, Utc};
-    let now = Utc.with_ymd_and_hms(2026, 8, 20, 0, 0, 0).unwrap();
+    let now = jiff::civil::datetime(2026, 8, 20, 0, 0, 0, 0)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     let platforms = vec![
-        ("old-tomcat".to_string(), now - Duration::days(400)),
-        ("fresh-node".to_string(), now - Duration::days(30)),
-        ("edge-exact".to_string(), now - Duration::days(180)),
+        (
+            "old-tomcat".to_string(),
+            now - jiff::SignedDuration::from_hours(24 * 400),
+        ),
+        (
+            "fresh-node".to_string(),
+            now - jiff::SignedDuration::from_hours(24 * 30),
+        ),
+        (
+            "edge-exact".to_string(),
+            now - jiff::SignedDuration::from_hours(24 * 180),
+        ),
     ];
     let issues = stale_custom_platform_issues(&platforms, now);
     assert_eq!(issues.len(), 2, "180d boundary is inclusive; 30d skips");
@@ -1670,7 +1681,7 @@ fn ebl024_warns_at_30_days_and_errors_at_7_or_a_broken_renewal() {
     let cert = |domain: &str, days: i64, renewal: Option<&str>| CertStatus {
         arn: format!("arn:{domain}"),
         domain: domain.into(),
-        not_after: Some(chrono::Utc::now() + chrono::Duration::days(days)),
+        not_after: Some(jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * days)),
         days_left: Some(days),
         status: if days < 0 { "EXPIRED" } else { "ISSUED" }.into(),
         renewal: renewal.map(str::to_string),

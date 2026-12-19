@@ -20,7 +20,7 @@ pub(crate) struct QueueMessage {
     /// retry count and must not be displayed as one. Measured climbing
     /// 2 → 4 on a live DLQ message purely from being looked at.
     pub receive_count: i64,
-    pub sent_at: Option<DateTime<Utc>>,
+    pub sent_at: Option<jiff::Timestamp>,
     /// The Elastic Beanstalk worker task this message carries, when it
     /// is one.
     pub task: Option<SqsdTask>,
@@ -61,7 +61,7 @@ pub(crate) struct SqsdTask {
     /// what EB actually said.
     pub scheduled_time_raw: Option<String>,
     /// `scheduled_time_raw` parsed, when it parses.
-    pub scheduled_at: Option<DateTime<Utc>>,
+    pub scheduled_at: Option<jiff::Timestamp>,
 }
 
 /// Pull the `beanstalk.sqsd.*` attributes out of a received message.
@@ -103,10 +103,12 @@ pub(crate) fn sqsd_task_from(
 /// (`"2026-09-17 06:04:00 UTC"`), which no standard parser accepts.
 /// Returns `None` rather than guessing when it does not match — the
 /// caller keeps the raw string either way.
-pub(crate) fn parse_sqsd_scheduled_time(raw: &str) -> Option<DateTime<Utc>> {
-    chrono::NaiveDateTime::parse_from_str(raw.trim(), "%Y-%m-%d %H:%M:%S UTC")
+pub(crate) fn parse_sqsd_scheduled_time(raw: &str) -> Option<jiff::Timestamp> {
+    jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M:%S UTC", raw.trim())
+        .ok()?
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
         .ok()
-        .map(|naive| naive.and_utc())
+        .map(|utc| utc.timestamp())
 }
 
 /// Convention-based DLQ derivation for EB-managed worker queues. EB names the
@@ -134,7 +136,7 @@ pub(crate) struct RedriveTask {
     /// SQS's count when the task started; `None` until it knows.
     pub to_move: Option<i64>,
     pub failure: Option<String>,
-    pub started: Option<DateTime<Utc>>,
+    pub started: Option<jiff::Timestamp>,
 }
 
 impl RedriveTask {
@@ -158,7 +160,7 @@ pub(crate) fn redrive_task_from(
         failure: e.failure_reason().map(str::to_string),
         // Epoch milliseconds.
         started: (e.started_timestamp() > 0)
-            .then(|| DateTime::from_timestamp_millis(e.started_timestamp()))
+            .then(|| jiff::Timestamp::from_millisecond(e.started_timestamp()).ok())
             .flatten(),
     }
 }
@@ -325,7 +327,7 @@ impl AwsClient {
                 let sent_at = attrs
                     .get(&M::SentTimestamp)
                     .and_then(|v| v.parse::<i64>().ok())
-                    .and_then(DateTime::from_timestamp_millis);
+                    .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok());
                 let task = sqsd_task_from(m.message_attributes.as_ref());
                 let attributes = m
                     .message_attributes
@@ -454,7 +456,7 @@ mod sqsd_task_tests {
             "the raw string must be kept exactly as sent"
         );
         assert_eq!(
-            t.scheduled_at.map(|d| d.to_rfc3339()),
+            t.scheduled_at.map(crate::util::rfc3339),
             Some("2026-09-17T06:04:00+00:00".to_string())
         );
     }

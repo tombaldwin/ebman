@@ -149,7 +149,7 @@ fn hold_note(store: &crate::freeze::FreezeStore) -> String {
         .map(|t| {
             format!(
                 "; `freeze_fleet` is refused until {}",
-                t.holds_until().format("%H:%M UTC")
+                t.holds_until().strftime("%H:%M UTC")
             )
         })
         .unwrap_or_default()
@@ -348,7 +348,7 @@ mod tests {
             .recently_thawed()
             .expect("the thaw holds")
             .holds_until()
-            .format("%H:%M UTC")
+            .strftime("%H:%M UTC")
             .to_string();
         assert_eq!(
             text.trim(),
@@ -419,7 +419,7 @@ mod tests {
             .recently_thawed()
             .expect("the thaw holds")
             .holds_until()
-            .format("%H:%M UTC")
+            .strftime("%H:%M UTC")
             .to_string();
         assert_eq!(
             text.trim(),

@@ -92,15 +92,15 @@ pub(crate) struct AppRollup {
 /// formatting can be pinned in unit tests.
 ///
 /// `fetched_at` and `now` drive the "X ago" freshness chip; pass
-/// `chrono::Utc::now()` for `now`. Renders a freshness warning when
+/// `jiff::Timestamp::now()` for `now`. Renders a freshness warning when
 /// the cache is stale (> 24h) — Cost Explorer data has its own ~24h
 /// refresh lag anyway.
 pub(crate) fn render_fleet_cost(
     envs: &[crate::aws::Environment],
     costs: &std::collections::BTreeMap<EnvKey, f64>,
     home_region: &str,
-    fetched_at: Option<chrono::DateTime<chrono::Utc>>,
-    now: chrono::DateTime<chrono::Utc>,
+    fetched_at: Option<jiff::Timestamp>,
+    now: jiff::Timestamp,
 ) -> String {
     use std::collections::BTreeMap;
     // Total + by-application + by-tier + by-health aggregates. All
@@ -144,8 +144,8 @@ pub(crate) fn render_fleet_cost(
     out.push_str(")\n");
     if let Some(t) = fetched_at {
         let age = now
-            .signed_duration_since(t)
-            .to_std()
+            .duration_since(t)
+            .try_into()
             .unwrap_or(std::time::Duration::ZERO);
         out.push_str(&format!("Cached: {} ago", humanize_short_age(age)));
         if age >= std::time::Duration::from_secs(24 * 60 * 60) {

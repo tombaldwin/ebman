@@ -29,7 +29,7 @@ pub(crate) fn render_changes_overlay(env: &str, events: &[EbEvent]) -> String {
     );
     for e in rows {
         let ts =
-            e.at.map(|t| t.format("%Y-%m-%d %H:%M:%SZ").to_string())
+            e.at.map(|t| t.strftime("%Y-%m-%d %H:%M:%SZ").to_string())
                 .unwrap_or_else(|| "—".into());
         let ver = e
             .version_label
@@ -50,8 +50,8 @@ pub(crate) fn render_changes_overlay(env: &str, events: &[EbEvent]) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LineageRow {
     pub label: String,
-    pub first_at: Option<chrono::DateTime<chrono::Utc>>,
-    pub last_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub first_at: Option<jiff::Timestamp>,
+    pub last_at: Option<jiff::Timestamp>,
 }
 
 /// Pure: collapse the env's recent events into one row per distinct
@@ -110,25 +110,25 @@ pub(crate) fn format_lineage(env: &str, events: &[EbEvent]) -> String {
     for (i, row) in rows.iter().enumerate() {
         let ts = row
             .first_at
-            .map(|t| t.format("%Y-%m-%d %H:%M:%SZ").to_string())
+            .map(|t| t.strftime("%Y-%m-%d %H:%M:%SZ").to_string())
             .unwrap_or_else(|| "—".into());
         body.push_str(&format!("  ▸ {ts}  {}\n", row.label));
         if let (Some(f), Some(l)) = (row.first_at, row.last_at) {
             let span = l - f;
-            if span.num_seconds() > 0 {
+            if span.as_secs() > 0 {
                 body.push_str(&format!(
                     "       took {}\n",
-                    humanize_short_age(Duration::from_secs(span.num_seconds() as u64))
+                    humanize_short_age(Duration::from_secs(span.as_secs() as u64))
                 ));
             }
         }
         if let Some(next) = rows.get(i + 1) {
             if let (Some(this), Some(prev)) = (row.first_at, next.first_at) {
                 let gap = this - prev;
-                if gap.num_seconds() > 0 {
+                if gap.as_secs() > 0 {
                     body.push_str(&format!(
                         "       Δ {} since previous deploy\n",
-                        humanize_short_age(Duration::from_secs(gap.num_seconds() as u64))
+                        humanize_short_age(Duration::from_secs(gap.as_secs() as u64))
                     ));
                 }
             }
@@ -145,7 +145,7 @@ pub(crate) fn format_lineage(env: &str, events: &[EbEvent]) -> String {
 /// firing watchdog reads first.
 pub(crate) fn format_armed_rollbacks(
     armed: &std::collections::BTreeMap<crate::app::EnvKey, ArmedWatchdog>,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> String {
     if armed.is_empty() {
         return "(no auto-rollbacks armed)\n\nesc / q to close".to_string();
@@ -156,8 +156,8 @@ pub(crate) fn format_armed_rollbacks(
     body.push_str("ENV                              TARGET            ARMED      DEADLINE IN\n");
     body.push_str("─────────────────────────────────────────────────────────────────────────\n");
     for w in rows {
-        let armed_ago = (now - w.armed_at).num_seconds().max(0) as u64;
-        let remaining_secs = (w.deadline_at - now).num_seconds();
+        let armed_ago = (now - w.armed_at).as_secs().max(0) as u64;
+        let remaining_secs = (w.deadline_at - now).as_secs();
         let armed_str = humanize_short_age(Duration::from_secs(armed_ago));
         let remaining_str = if remaining_secs <= 0 {
             "fired / expired".to_string()
@@ -181,10 +181,10 @@ pub(crate) fn format_armed_rollbacks(
 /// `None` when nothing is armed.
 pub(crate) fn soonest_armed_rollback(
     armed: &std::collections::BTreeMap<crate::app::EnvKey, ArmedWatchdog>,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Option<(String, String)> {
     let next = armed.values().min_by_key(|w| w.deadline_at)?;
-    let remaining_secs = (next.deadline_at - now).num_seconds();
+    let remaining_secs = (next.deadline_at - now).as_secs();
     let remaining_str = if remaining_secs <= 0 {
         "now".to_string()
     } else {
@@ -199,10 +199,10 @@ pub(crate) fn soonest_armed_rollback(
 /// nothing is being watched. Parallel to `soonest_armed_rollback`.
 pub(crate) fn soonest_watching_deploy(
     watching: &std::collections::BTreeMap<crate::app::EnvKey, WatchingDeploy>,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Option<(String, String)> {
     let next = watching.values().min_by_key(|w| w.deadline_at)?;
-    let remaining_secs = (next.deadline_at - now).num_seconds();
+    let remaining_secs = (next.deadline_at - now).as_secs();
     let remaining_str = if remaining_secs <= 0 {
         "now".to_string()
     } else {
@@ -311,11 +311,11 @@ pub(crate) fn format_deploy_preview(
     candidate_label: &str,
     versions: &[crate::aws::AppVersion],
 ) -> String {
-    let now = chrono::Utc::now();
-    let humanize = |d: Option<chrono::DateTime<chrono::Utc>>| -> String {
+    let now = jiff::Timestamp::now();
+    let humanize = |d: Option<jiff::Timestamp>| -> String {
         d.map(|t| {
-            let dur = now.signed_duration_since(t);
-            format!("{} ago", coarse_age(dur.num_seconds().max(0)))
+            let dur = now.duration_since(t);
+            format!("{} ago", coarse_age(dur.as_secs().max(0)))
         })
         .unwrap_or_else(|| "—".into())
     };
@@ -364,7 +364,7 @@ pub(crate) fn format_deploy_preview(
         current.and_then(|v| v.created),
     ) {
         if cand < curr {
-            let diff = coarse_age(curr.signed_duration_since(cand).num_seconds().max(0));
+            let diff = coarse_age(curr.duration_since(cand).as_secs().max(0));
             out.push('\n');
             out.push_str(&format!(
                 "⚠ candidate is {diff} older than the currently-deployed version — \
@@ -589,7 +589,7 @@ pub(crate) fn format_alarm_history(
     );
     for e in entries {
         let ts =
-            e.at.map(|t| t.format("%Y-%m-%d %H:%M:%SZ").to_string())
+            e.at.map(|t| t.strftime("%Y-%m-%d %H:%M:%SZ").to_string())
                 .unwrap_or_else(|| "—".into());
         body.push_str(&format!("{ts}  [{}]\n    {}\n\n", e.kind, e.summary));
     }
@@ -635,10 +635,7 @@ pub(crate) fn format_alarms(result: Result<Vec<CwAlarm>, String>) -> String {
 /// Pure: render the `:promotions` overlay body. Newest-first
 /// ordering so the most-recent promotions sit at the top of the
 /// overlay (operators scan top-down).
-pub(crate) fn render_promotions(
-    records: &[PromotionRecord],
-    now: chrono::DateTime<chrono::Utc>,
-) -> String {
+pub(crate) fn render_promotions(records: &[PromotionRecord], now: jiff::Timestamp) -> String {
     let mut out = String::new();
     out.push_str("Promotion history (this session)\n");
     out.push_str("────────────────────────────────\n\n");
@@ -648,8 +645,8 @@ pub(crate) fn render_promotions(
     sorted.sort_by_key(|r| std::cmp::Reverse(r.at));
     for rec in sorted {
         let age = now
-            .signed_duration_since(rec.at)
-            .to_std()
+            .duration_since(rec.at)
+            .try_into()
             .unwrap_or(std::time::Duration::ZERO);
         out.push_str(&format!("  {} → {}\n", rec.source, rec.target));
         out.push_str(&format!(
@@ -949,7 +946,7 @@ pub(crate) fn render_secrets_overlay(
                 .to_string(),
         };
     }
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let mut body = String::new();
     body.push_str(&match filter {
         Some(f) => format!(
@@ -1114,7 +1111,7 @@ pub(crate) fn try_pretty_json(s: &str) -> String {
 pub(crate) fn describe_env(e: &Environment) -> String {
     let updated = e
         .updated
-        .map(|u| u.to_rfc3339())
+        .map(crate::util::rfc3339)
         .unwrap_or_else(|| "null".into());
     format!(
         "{{\n  \"name\":            \"{}\",\n  \"application\":     \"{}\",\n  \"tier\":            \"{}\",\n  \"status\":          \"{}\",\n  \"health\":          \"{}\",\n  \"platform\":        \"{}\",\n  \"version_label\":   \"{}\",\n  \"cname\":           \"{}\",\n  \"updated\":         {}\n}}",

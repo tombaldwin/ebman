@@ -277,7 +277,7 @@ impl FreezeStore {
         // Lifted only if this call removed it: a thaw racing another must
         // not report, and audit, a lift it did not make.
         let lifted = parse_file(&file).filter(|marker| {
-            write_thawed_at(&self.thawed_file(), marker, chrono::Utc::now());
+            write_thawed_at(&self.thawed_file(), marker, jiff::Timestamp::now());
             std::fs::remove_file(&file).is_ok()
         });
         let still_held = self.all().into_iter().next();
@@ -322,14 +322,14 @@ impl FreezeStore {
 
     /// A session freeze that ended with its session in the last day.
     pub(crate) fn ended(&self) -> Option<EndedFreeze> {
-        read_ended_at(&self.ended_file(), chrono::Utc::now())
+        read_ended_at(&self.ended_file(), jiff::Timestamp::now())
     }
 
     /// A persistent freeze lifted in the last [`THAW_HOLDS_MINS`]: while
     /// it holds, `freeze_fleet` refuses, so an agent cannot reverse the
     /// operator's thaw by re-declaring what they just lifted.
     pub(crate) fn recently_thawed(&self) -> Option<ThawedFreeze> {
-        read_thawed_at(&self.thawed_file(), chrono::Utc::now())
+        read_thawed_at(&self.thawed_file(), jiff::Timestamp::now())
     }
 
     /// Forget a thaw: an operator's freeze since is a new ruling.
@@ -345,11 +345,7 @@ impl FreezeStore {
 
     /// Record a thaw at `thawed_at`, as [`thaw`](Self::thaw) does now.
     #[cfg(test)]
-    pub(crate) fn write_test_thawed(
-        &self,
-        m: &FreezeMarker,
-        thawed_at: chrono::DateTime<chrono::Utc>,
-    ) {
+    pub(crate) fn write_test_thawed(&self, m: &FreezeMarker, thawed_at: jiff::Timestamp) {
         write_thawed_at(&self.thawed_file(), m, thawed_at);
     }
 
@@ -378,7 +374,7 @@ impl FreezeStore {
             pid: 4242,
             reason: reason.into(),
             incident: true,
-            at: chrono::Utc::now().to_rfc3339(),
+            at: crate::util::rfc3339(jiff::Timestamp::now()),
             persistent: false,
             agent: None,
         };

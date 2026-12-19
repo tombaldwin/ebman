@@ -100,7 +100,7 @@ impl Server {
                     extras: &[("via", "mcp"), ("client", client.as_str())],
                 },
             );
-            let ago = (chrono::Utc::now() - t.thawed_at).num_minutes();
+            let ago = (jiff::Timestamp::now() - t.thawed_at).as_mins();
             format!(
                 "{FREEZE_TOOL}: the operator lifted a fleet freeze ({}, {}) at {}, {ago} min \
                  ago; that decision holds until {} and this tool will not reverse it. If the \
@@ -108,8 +108,8 @@ impl Server {
                  for them) and do not retry before then.",
                 t.marker.reason_or_default(),
                 t.marker.holder(),
-                t.thawed_at.format("%H:%M UTC"),
-                t.holds_until().format("%H:%M UTC"),
+                t.thawed_at.strftime("%H:%M UTC"),
+                t.holds_until().strftime("%H:%M UTC"),
             )
         };
         // One persistent freeze, and declaring writes it whole: an

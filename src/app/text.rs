@@ -502,12 +502,9 @@ pub(crate) fn command_takes_env_arg(cmd: &str) -> bool {
 
 /// Format an "age" against now. Pure; keeps the secrets renderer
 /// from depending on ui.rs's private `humanize_age`.
-pub(crate) fn format_age(
-    now: chrono::DateTime<chrono::Utc>,
-    t: chrono::DateTime<chrono::Utc>,
-) -> String {
-    let d = now.signed_duration_since(t);
-    let secs = d.num_seconds().max(0);
+pub(crate) fn format_age(now: jiff::Timestamp, t: jiff::Timestamp) -> String {
+    let d = now.duration_since(t);
+    let secs = d.as_secs().max(0);
     if secs < 60 {
         return format!("{secs}s ago");
     }

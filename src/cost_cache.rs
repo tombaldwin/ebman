@@ -32,15 +32,13 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use chrono::{DateTime, Utc};
-
 use crate::util::{cache_dir, write_atomic};
 
 /// Cached Cost Explorer result. `fetched_at` lets the caller decide
 /// whether to refresh; the map itself is `REGION/NAME -> monthly USD`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct CostCache {
-    pub fetched_at: Option<DateTime<Utc>>,
+    pub fetched_at: Option<jiff::Timestamp>,
     pub costs: HashMap<String, f64>,
 }
 
@@ -53,11 +51,11 @@ impl CostCache {
     /// True when the cache is stale (older than [`CACHE_TTL_HOURS`])
     /// or has never been fetched. Callers use this to decide
     /// whether to spawn a fresh fetch.
-    pub(crate) fn is_stale(&self, now: DateTime<Utc>) -> bool {
+    pub(crate) fn is_stale(&self, now: jiff::Timestamp) -> bool {
         let Some(t) = self.fetched_at else {
             return true;
         };
-        now.signed_duration_since(t).num_hours() >= CACHE_TTL_HOURS
+        now.duration_since(t).as_hours() >= CACHE_TTL_HOURS
     }
 }
 
@@ -87,9 +85,7 @@ pub(crate) fn parse(text: &str) -> CostCache {
         let key = key.trim();
         let value = value.trim().trim_matches('"');
         if key == "fetched_at" {
-            out.fetched_at = DateTime::parse_from_rfc3339(value)
-                .ok()
-                .map(|t| t.with_timezone(&Utc));
+            out.fetched_at = value.parse::<jiff::Timestamp>().ok();
         } else if let Some(env_key) = key.strip_prefix("env.") {
             let env_name = env_key.trim_matches('"');
             if env_name.is_empty() {
@@ -122,7 +118,7 @@ pub(crate) fn parse(text: &str) -> CostCache {
 pub(crate) fn serialize(cache: &CostCache) -> String {
     let mut out = String::new();
     if let Some(t) = cache.fetched_at {
-        out.push_str(&format!("fetched_at = \"{}\"\n", t.to_rfc3339()));
+        out.push_str(&format!("fetched_at = \"{}\"\n", crate::util::rfc3339(t)));
     }
     let mut envs: Vec<(&String, &f64)> = cache.costs.iter().collect();
     envs.sort_by(|a, b| a.0.cmp(b.0));
@@ -157,18 +153,20 @@ pub(crate) fn save(account: &str, region: &str, cache: &CostCache) -> std::io::R
 mod tests {
     use super::*;
 
-    fn at(year: i32, month: u32, day: u32) -> DateTime<Utc> {
-        chrono::NaiveDate::from_ymd_opt(year, month, day)
+    fn at(year: i16, month: i8, day: i8) -> jiff::Timestamp {
+        jiff::civil::datetime(year, month, day, 12, 0, 0, 0)
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
             .unwrap()
-            .and_hms_opt(12, 0, 0)
-            .unwrap()
-            .and_utc()
+            .timestamp()
     }
 
     #[test]
     fn is_stale_with_no_fetched_at() {
         let c = CostCache::default();
-        assert!(c.is_stale(Utc::now()), "never-fetched cache must be stale");
+        assert!(
+            c.is_stale(jiff::Timestamp::now()),
+            "never-fetched cache must be stale"
+        );
     }
 
     #[test]
@@ -178,9 +176,9 @@ mod tests {
             costs: HashMap::new(),
         };
         // 24h later: still inside the TTL window (compared with >=).
-        assert!(!c.is_stale(at(2026, 5, 1) + chrono::Duration::hours(23)));
+        assert!(!c.is_stale(at(2026, 5, 1) + jiff::SignedDuration::from_hours(23)));
         // 24h boundary triggers a re-fetch.
-        assert!(c.is_stale(at(2026, 5, 1) + chrono::Duration::hours(24)));
+        assert!(c.is_stale(at(2026, 5, 1) + jiff::SignedDuration::from_hours(24)));
         // Well past TTL.
         assert!(c.is_stale(at(2026, 5, 5)));
     }

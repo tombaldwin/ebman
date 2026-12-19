@@ -1354,7 +1354,10 @@ where
         env,
         version,
         wait_for_green_secs,
-        rollout_id: format!("rollout-{}", chrono::Utc::now().format("%Y%m%dT%H%M%SZ")),
+        rollout_id: format!(
+            "rollout-{}",
+            jiff::Timestamp::now().strftime("%Y%m%dT%H%M%SZ")
+        ),
         quiet,
         progress,
     });

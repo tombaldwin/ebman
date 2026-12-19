@@ -12,8 +12,8 @@ pub(crate) struct SecretSummary {
     pub name: String,
     pub arn: String,
     pub description: Option<String>,
-    pub last_changed: Option<DateTime<Utc>>,
-    pub last_rotated: Option<DateTime<Utc>>,
+    pub last_changed: Option<jiff::Timestamp>,
+    pub last_rotated: Option<jiff::Timestamp>,
     pub kms_key_id: Option<String>,
 }
 
@@ -66,10 +66,10 @@ impl AwsClient {
                     description: s.description.filter(|d| !d.is_empty()),
                     last_changed: s
                         .last_changed_date
-                        .and_then(|d| DateTime::from_timestamp(d.secs(), d.subsec_nanos())),
+                        .and_then(|d| jiff::Timestamp::new(d.secs(), d.subsec_nanos() as i32).ok()),
                     last_rotated: s
                         .last_rotated_date
-                        .and_then(|d| DateTime::from_timestamp(d.secs(), d.subsec_nanos())),
+                        .and_then(|d| jiff::Timestamp::new(d.secs(), d.subsec_nanos() as i32).ok()),
                     kms_key_id: s.kms_key_id.filter(|k| !k.is_empty()),
                 })
             })

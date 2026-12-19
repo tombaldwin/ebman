@@ -145,7 +145,7 @@ impl Rule for EnvRedForExtendedPeriod {
         // long has the env looked like this?" If unset, skip —
         // we can't know the duration.
         let updated = ctx.env.updated?;
-        let hours_since = (chrono::Utc::now() - updated).num_hours();
+        let hours_since = (jiff::Timestamp::now() - updated).as_hours();
         if hours_since < 4 {
             return None;
         }
@@ -162,7 +162,7 @@ impl Rule for EnvRedForExtendedPeriod {
                  typically mean either an abandoned stack or a missed page. Worth \
                  acknowledging via :why and either remediating or terminating.",
                 ctx.env.health,
-                updated.to_rfc3339(),
+                crate::util::rfc3339(updated),
                 hours_since
             ),
             suggestion: Some(":why  (drill into events + alarms + instances)".into()),
@@ -415,7 +415,7 @@ impl Rule for ElbWithoutHttps {
 /// than ~180 days is the typical operator-visible signal that
 /// the platform has fallen behind. Detection here is structural
 /// only — we flag any solution-stack string with a year-month
-/// embedded that's older than 180 days from `chrono::Utc::now()`.
+/// embedded that's older than 180 days from `jiff::Timestamp::now()`.
 /// The right target version is platform-family-specific; no
 /// auto-fix.
 pub(crate) struct StalePlatformVersion;
@@ -1187,14 +1187,14 @@ impl Rule for NoWafOnProdAlb {
 /// see it). Issues carry `env_name: None` — the fleet-wide slot the
 /// `Issue` struct reserved from day one.
 pub(crate) fn stale_custom_platform_issues(
-    platforms: &[(String, chrono::DateTime<chrono::Utc>)],
-    now: chrono::DateTime<chrono::Utc>,
+    platforms: &[(String, jiff::Timestamp)],
+    now: jiff::Timestamp,
 ) -> Vec<Issue> {
     const STALE_DAYS: i64 = 180;
     let mut out: Vec<Issue> = platforms
         .iter()
         .filter_map(|(branch, latest)| {
-            let age_days = (now - *latest).num_days();
+            let age_days = (now - *latest).as_hours() / 24;
             if age_days < STALE_DAYS {
                 return None;
             }
@@ -1210,7 +1210,7 @@ pub(crate) fn stale_custom_platform_issues(
                      ({}). Long-idle custom platforms usually mean the operator forgot the \
                      platform exists — its AMIs age (unpatched base images), and envs still \
                      pinned to it drift ever further from current runtimes.",
-                    latest.format("%Y-%m-%d")
+                    latest.strftime("%Y-%m-%d")
                 ),
                 suggestion: Some(
                     "Publish a rebuilt version, migrate its envs to a managed platform, or \
@@ -1385,9 +1385,9 @@ impl Rule for ListenerCertExpiring {
         }
         let when = match (worst.days_left, worst.not_after) {
             (Some(d), Some(t)) if d < 0 => {
-                format!("expired {} ({} days ago)", t.format("%Y-%m-%d"), -d)
+                format!("expired {} ({} days ago)", t.strftime("%Y-%m-%d"), -d)
             }
-            (Some(d), Some(t)) => format!("expires {} (in {d} days)", t.format("%Y-%m-%d")),
+            (Some(d), Some(t)) => format!("expires {} (in {d} days)", t.strftime("%Y-%m-%d")),
             _ => "has no expiry date on record".to_string(),
         };
         let renewal = worst

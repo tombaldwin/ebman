@@ -137,7 +137,7 @@ pub(super) fn write_marker_full(
     let body = format!(
         "{{\"pid\":{pid},\"reason\":{},\"incident\":{incident},\"at\":{},\"persistent\":{persistent},\"mirror\":{mirror}{agent}}}\n",
         crate::util::json_string(reason),
-        crate::util::json_string(&chrono::Utc::now().to_rfc3339()),
+        crate::util::json_string(&crate::util::rfc3339(jiff::Timestamp::now())),
     );
     // Atomic: write a temp then rename, so a concurrent reader never
     // catches a half-written (fail-open) marker (M1). Same 0600.

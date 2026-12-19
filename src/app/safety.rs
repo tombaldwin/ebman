@@ -378,7 +378,7 @@ impl App {
                         None => "deploys frozen".into(),
                     };
                 };
-                let age = (chrono::Utc::now() - freeze.frozen_at).num_seconds().max(0);
+                let age = (jiff::Timestamp::now() - freeze.frozen_at).as_secs().max(0);
                 let age =
                     crate::app::humanize_short_age(std::time::Duration::from_secs(age as u64));
                 // When the freeze came from `:incident START`, point the

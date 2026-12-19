@@ -11,7 +11,7 @@ use super::*;
 /// Builds the contextual pill chain — group/view/redact/alerts/in-flight/
 /// frozen/read-only/update/sso — that sits in the header. Pure: same
 /// inputs → same chain, no time/IO except the SSO countdown which reads
-/// `Utc::now()`.
+/// `jiff::Timestamp::now()`.
 pub(crate) fn build_chain_pills(app: &App) -> Vec<(String, Color, Color)> {
     let theme = &app.theme;
     // Single source of truth for pill text colour: WCAG-derived contrast
@@ -56,8 +56,8 @@ pub(crate) fn build_chain_pills(app: &App) -> Vec<(String, Color, Color)> {
     // everyone sharing the terminal must see, so it survives the
     // width-pruning pass ahead of the UX pills.
     if let Some(incident) = app.incident.as_ref() {
-        let age = (chrono::Utc::now() - incident.started_at)
-            .to_std()
+        let age = (jiff::Timestamp::now() - incident.started_at)
+            .try_into()
             .unwrap_or_default();
         let glyph = incident_glyph(theme);
         let label = if incident.headline.is_empty() {
@@ -95,7 +95,7 @@ pub(crate) fn build_chain_pills(app: &App) -> Vec<(String, Color, Color)> {
     // (loading_visible_until / pending_dispatch already keep that
     // alive when relevant; rebuild gates it on `!armed.is_empty()`).
     if let Some((env, remaining)) =
-        crate::app::soonest_armed_rollback(&app.armed_watchdogs, chrono::Utc::now())
+        crate::app::soonest_armed_rollback(&app.armed_watchdogs, jiff::Timestamp::now())
     {
         let label = if app.armed_watchdogs.len() == 1 {
             format!(
@@ -118,7 +118,7 @@ pub(crate) fn build_chain_pills(app: &App) -> Vec<(String, Color, Color)> {
     // "⏱ rollback" (will redeploy on timeout). Blue/title colour reads
     // as informational rather than alarming.
     if let Some((env, remaining)) =
-        crate::app::soonest_watching_deploy(&app.watching_deploys, chrono::Utc::now())
+        crate::app::soonest_watching_deploy(&app.watching_deploys, jiff::Timestamp::now())
     {
         let label = if app.watching_deploys.len() == 1 {
             format!("{}watching {env} {remaining}", watching_glyph(theme))
@@ -174,7 +174,7 @@ pub(crate) fn build_chain_pills(app: &App) -> Vec<(String, Color, Color)> {
         ));
     } else if let Some(days) = app
         .release_date
-        .and_then(|d| build_age_days(d, chrono::Utc::now()))
+        .and_then(|d| build_age_days(d, jiff::Timestamp::now()))
         .filter(|d| *d >= STALE_BUILD_DAYS)
     {
         // Only when `update_available` is None. If crates.io answered
@@ -193,11 +193,11 @@ pub(crate) fn build_chain_pills(app: &App) -> Vec<(String, Color, Color)> {
         ));
     }
     if let Some(exp) = app.sso_expiry {
-        let remaining = exp.signed_duration_since(chrono::Utc::now());
-        if remaining > chrono::Duration::seconds(0) {
-            let mins = remaining.num_minutes();
+        let remaining = exp.duration_since(jiff::Timestamp::now());
+        if remaining > jiff::SignedDuration::from_secs(0) {
+            let mins = remaining.as_mins();
             let label = if mins >= 60 {
-                format!("SSO {}h", remaining.num_hours())
+                format!("SSO {}h", remaining.as_hours())
             } else {
                 format!("SSO {mins}m")
             };
@@ -219,7 +219,7 @@ pub(crate) fn build_chain_pills(app: &App) -> Vec<(String, Color, Color)> {
         // else. Grey-on-grey while it's fresh, warning colour after.
         let stale = app
             .last_refresh
-            .map(|t| chrono::Utc::now().signed_duration_since(t) >= chrono::Duration::minutes(5))
+            .map(|t| jiff::Timestamp::now().duration_since(t) >= jiff::SignedDuration::from_mins(5))
             .unwrap_or(false);
         let bg = if stale {
             theme.health_yellow
@@ -354,7 +354,11 @@ pub(crate) fn estimated_info_row_width(app: &App) -> usize {
             .unwrap_or_else(|| "—".into()),
         app.view.redact,
     );
-    let last = format_refresh_label(app.last_refresh, chrono::Utc::now(), app.refresh_interval);
+    let last = format_refresh_label(
+        app.last_refresh,
+        jiff::Timestamp::now(),
+        app.refresh_interval,
+    );
 
     let mut w = "Sort: ".chars().count() + sort_label.chars().count();
     w += sep_w + "Status: ".chars().count() + STATUS_SLOT;
@@ -391,7 +395,11 @@ pub(crate) fn draw_header(f: &mut Frame, area: Rect, app: &App, merge_pills: boo
         .profile
         .clone()
         .unwrap_or_else(|| "default".into());
-    let last = format_refresh_label(app.last_refresh, chrono::Utc::now(), app.refresh_interval);
+    let last = format_refresh_label(
+        app.last_refresh,
+        jiff::Timestamp::now(),
+        app.refresh_interval,
+    );
     let now = std::time::Instant::now();
     let live_load_visible = app
         .loading_since
@@ -791,11 +799,12 @@ pub(crate) fn context_hint(app: &App) -> Option<String> {
     }
     // SSO about to expire — re-login *before* the next refresh fails.
     if let Some(exp) = app.sso_expiry {
-        let remaining = exp.signed_duration_since(chrono::Utc::now());
-        if remaining > chrono::Duration::zero() && remaining < chrono::Duration::minutes(15) {
+        let remaining = exp.duration_since(jiff::Timestamp::now());
+        if remaining > jiff::SignedDuration::ZERO && remaining < jiff::SignedDuration::from_mins(15)
+        {
             return Some(format!(
                 "SSO expires in {}m — `aws sso login --profile {}`",
-                remaining.num_minutes().max(0),
+                remaining.as_mins().max(0),
                 app.context.profile.as_deref().unwrap_or("default")
             ));
         }
@@ -883,14 +892,14 @@ pub(crate) fn label_stem(word: &str) -> &'static str {
 /// (throttled, network slow, frozen with `f`); we clamp it to `0s` and
 /// the operator sees the indicator continue to tick up the `… ago`.
 pub(crate) fn format_refresh_label(
-    last_refresh: Option<chrono::DateTime<chrono::Utc>>,
-    now: chrono::DateTime<chrono::Utc>,
+    last_refresh: Option<jiff::Timestamp>,
+    now: jiff::Timestamp,
     refresh_interval: std::time::Duration,
 ) -> String {
     let interval_s = refresh_interval.as_secs() as i64;
     match last_refresh {
         Some(t) => {
-            let ago = now.signed_duration_since(t).num_seconds().max(0);
+            let ago = now.duration_since(t).as_secs().max(0);
             let until = (interval_s - ago).max(0);
             // In human units past a minute: a session left open over a
             // weekend read `Last: 172800s ago`.

@@ -66,7 +66,7 @@ pub(crate) fn draw_events(f: &mut Frame, area: Rect, app: &mut App) {
         return;
     }
 
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let tw = event_time_width(app.event_panel.time_format);
     let lines: Vec<Line> = app
         .event_panel
@@ -141,8 +141,8 @@ pub(crate) fn severity_style(s: &str, theme: &Theme) -> Style {
     }
 }
 
-pub(crate) fn humanize_age(d: chrono::Duration) -> String {
-    let secs = d.num_seconds().max(0);
+pub(crate) fn humanize_age(d: jiff::SignedDuration) -> String {
+    let secs = d.as_secs().max(0);
     if secs < 60 {
         format!("{}s", secs)
     } else if secs < 3600 {
@@ -160,21 +160,21 @@ pub(crate) fn humanize_age(d: chrono::Duration) -> String {
 /// the compact relative form. `None` timestamps render as `—`.
 /// Pure — `now` is passed in so the Age branch is testable.
 pub(crate) fn format_event_time(
-    at: Option<chrono::DateTime<chrono::Utc>>,
+    at: Option<jiff::Timestamp>,
     mode: crate::app::EventTimeFormat,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> String {
     use crate::app::EventTimeFormat;
     let Some(t) = at else {
         return "—".into();
     };
     match mode {
-        EventTimeFormat::Utc => t.format("%Y-%m-%d %H:%M:%SZ").to_string(),
+        EventTimeFormat::Utc => t.strftime("%Y-%m-%d %H:%M:%SZ").to_string(),
         EventTimeFormat::Local => t
-            .with_timezone(&chrono::Local)
-            .format("%Y-%m-%d %H:%M:%S")
+            .to_zoned_datetime(jiff::tz::TimeZone::system())
+            .strftime("%Y-%m-%d %H:%M:%S")
             .to_string(),
-        EventTimeFormat::Age => humanize_age(now.signed_duration_since(t)),
+        EventTimeFormat::Age => humanize_age(now.duration_since(t)),
     }
 }
 
@@ -200,17 +200,17 @@ pub(crate) fn event_time_width(mode: crate::app::EventTimeFormat) -> usize {
 /// Negative durations (clock skew) are treated as 0 so the call doesn't
 /// flip into the >30d bucket on a tiny future timestamp.
 pub(crate) fn age_color(
-    updated: Option<chrono::DateTime<chrono::Utc>>,
-    now: chrono::DateTime<chrono::Utc>,
+    updated: Option<jiff::Timestamp>,
+    now: jiff::Timestamp,
     theme: &Theme,
 ) -> Color {
     let Some(u) = updated else {
         return theme.muted;
     };
-    let dur = now.signed_duration_since(u);
-    if dur < chrono::Duration::zero() || dur < chrono::Duration::hours(24) {
+    let dur = now.duration_since(u);
+    if dur < jiff::SignedDuration::ZERO || dur < jiff::SignedDuration::from_hours(24) {
         theme.title_alt
-    } else if dur > chrono::Duration::days(30) {
+    } else if dur > jiff::SignedDuration::from_hours(24 * 30) {
         theme.muted
     } else {
         theme.text

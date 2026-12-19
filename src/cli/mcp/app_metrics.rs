@@ -188,7 +188,7 @@ fn latest(points: &[Point]) -> Value {
 fn latest_at(points: &[Point]) -> Value {
     points
         .last()
-        .map_or(Value::Null, |(t, _)| json!(t.to_rfc3339()))
+        .map_or(Value::Null, |(t, _)| json!(crate::util::rfc3339(*t)))
 }
 
 /// Latest, min, max and how many points: enough to read a trend from
@@ -316,7 +316,7 @@ mod tests {
     use aws_smithy_mocks::{mock, mock_client, RuleMode};
 
     fn at(secs: i64, v: f64) -> Point {
-        (chrono::DateTime::from_timestamp(secs, 0).unwrap(), v)
+        (jiff::Timestamp::new(secs, 0).ok().unwrap(), v)
     }
 
     fn bundle<'a>(

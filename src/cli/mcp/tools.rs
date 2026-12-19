@@ -74,7 +74,7 @@ pub(super) fn append_redrive(
                 "moved": t.moved,
                 "to_move": t.to_move,
                 "failure": t.failure,
-                "started": t.started.map(|s| s.to_rfc3339()),
+                "started": t.started.map(crate::util::rfc3339),
                 "in_progress": t.in_progress(),
             })
         ),
@@ -722,7 +722,7 @@ pub(super) fn render_managed_updates_json(
     scheduled: Result<Vec<aws::ManagedAction>, String>,
     history: Result<Vec<aws::ManagedActionRecord>, String>,
 ) -> String {
-    let time = |t: Option<chrono::DateTime<chrono::Utc>>| t.map(|t| t.to_rfc3339());
+    let time = |t: Option<jiff::Timestamp>| t.map(crate::util::rfc3339);
     let mut errors: Vec<Value> = Vec::new();
     let scheduled = match scheduled {
         Ok(a) => json!(a
@@ -771,7 +771,7 @@ pub(super) fn render_env_health_json(h: &aws::EnvHealth) -> String {
         "status": h.health_status,
         "color": h.color,
         "causes": h.causes,
-        "refreshed_at": h.refreshed_at.map(|t| t.to_rfc3339()),
+        "refreshed_at": h.refreshed_at.map(crate::util::rfc3339),
         "requests_per_sec": h.requests_per_sec,
         "pct_2xx": h.pct_2xx,
         "pct_3xx": h.pct_3xx,
@@ -814,7 +814,7 @@ fn render_instances_json(instances: &[aws::Instance]) -> String {
                 util::json_string(&i.instance_type),
                 util::json_string(&i.availability_zone),
                 i.launched_at
-                    .map(|t| util::json_string(&t.to_rfc3339()))
+                    .map(|t| util::json_string(&crate::util::rfc3339(t)))
                     .unwrap_or_else(|| "null".into()),
                 causes.join(",")
             )
@@ -833,7 +833,7 @@ fn render_versions_json(versions: &[aws::AppVersion]) -> String {
                 util::json_string(&v.label),
                 util::json_string(&v.description),
                 v.created
-                    .map(|t| util::json_string(&t.to_rfc3339()))
+                    .map(|t| util::json_string(&crate::util::rfc3339(t)))
                     .unwrap_or_else(|| "null".into())
             )
         })
@@ -849,7 +849,7 @@ fn render_events_json(events: &[aws::Event]) -> String {
         .map(|e| {
             format!(
                 "{{\"at\":{},\"env\":{},\"severity\":{},\"message\":{}}}",
-                e.at.map(|t| util::json_string(&t.to_rfc3339()))
+                e.at.map(|t| util::json_string(&crate::util::rfc3339(t)))
                     .unwrap_or_else(|| "null".into()),
                 util::json_string(&e.env),
                 util::json_string(&e.severity),
@@ -911,8 +911,9 @@ fn render_recent_logs_json(
     let evs: Vec<String> = events
         .iter()
         .map(|(group, e)| {
-            let ts = chrono::DateTime::from_timestamp_millis(e.timestamp_ms)
-                .map(|d| d.to_rfc3339())
+            let ts = jiff::Timestamp::from_millisecond(e.timestamp_ms)
+                .ok()
+                .map(crate::util::rfc3339)
                 .unwrap_or_default();
             format!(
                 "{{\"timestamp\":\"{}\",\"group\":\"{}\",\"stream\":\"{}\",\"message\":\"{}\"}}",
@@ -1068,7 +1069,7 @@ fn render_worker_queues_json(
                 None => "null".to_string(),
             };
             let sent = match m.sent_at {
-                Some(t) => format!("\"{}\"", crate::util::json_escape(&t.to_rfc3339())),
+                Some(t) => format!("\"{}\"", crate::util::json_escape(&crate::util::rfc3339(t))),
                 None => "null".to_string(),
             };
             // `body` is REPLACED, never dropped. A missing key reads as
@@ -1419,7 +1420,7 @@ impl Server {
                 // with nothing in the result at all, while the CLI
                 // degraded on it.
                 if env_filter.is_none() && !disabled.iter().any(|d| d == "EBL015") {
-                    match fetch_stale_platform_issues(&client, chrono::Utc::now()).await {
+                    match fetch_stale_platform_issues(&client, jiff::Timestamp::now()).await {
                         Ok((issues, branch_warnings)) => {
                             all_issues.extend(issues);
                             // Per-branch failures too — the CLI degrades
@@ -1922,9 +1923,9 @@ impl Server {
                 // panic here would leave the request unanswered forever
                 // — never trust a subtraction on client input.
                 Some(
-                    chrono::Utc::now()
-                        .checked_sub_signed(chrono::Duration::milliseconds(ms))
-                        .ok_or_else(|| format!("'since' window '{s}' is out of range"))?,
+                    jiff::Timestamp::now()
+                        .checked_sub(jiff::SignedDuration::from_millis(ms))
+                        .map_err(|_| format!("'since' window '{s}' is out of range"))?,
                 )
             }
         };
@@ -2169,8 +2170,9 @@ impl Server {
             );
         }
 
-        let since_ms = (chrono::Utc::now() - chrono::Duration::minutes(since_minutes as i64))
-            .timestamp_millis();
+        let since_ms = (jiff::Timestamp::now()
+            - jiff::SignedDuration::from_mins(since_minutes as i64))
+        .as_millisecond();
         // Capped because each group costs up to 20 paged calls against
         // the account's CloudWatch Logs request rate. Truncating is reported, not
         // hidden — `complete: false` already means "narrow the window",
@@ -2339,9 +2341,9 @@ impl Server {
                     format!("'since' expects a window like 5m / 1h / 2d, not '{s}'")
                 })?;
                 Some(
-                    chrono::Utc::now()
-                        .checked_sub_signed(chrono::Duration::milliseconds(ms))
-                        .ok_or_else(|| format!("'since' window '{s}' is out of range"))?,
+                    jiff::Timestamp::now()
+                        .checked_sub(jiff::SignedDuration::from_millis(ms))
+                        .map_err(|_| format!("'since' window '{s}' is out of range"))?,
                 )
             }
         };
@@ -2376,7 +2378,7 @@ impl Server {
                 let mut events = client
                     .list_events_filtered(
                         env.as_deref(),
-                        since.map(|t| t.timestamp_millis()),
+                        since.map(|t| t.as_millisecond()),
                         min_severity.as_ref().map(|(_, s)| s.as_str()),
                         max,
                     )
@@ -2678,7 +2680,7 @@ impl Server {
                     "{{\"label\":{},\"created\":{},\"description\":{}}}",
                     util::json_string(&v.label),
                     v.created
-                        .map(|t| util::json_string(&t.to_rfc3339()))
+                        .map(|t| util::json_string(&crate::util::rfc3339(t)))
                         .unwrap_or_else(|| "null".into()),
                     util::json_string(&v.description),
                 )
@@ -2712,7 +2714,7 @@ impl Server {
                 (account, region, cache)
             }
         };
-        let stale = cache.is_stale(chrono::Utc::now());
+        let stale = cache.is_stale(jiff::Timestamp::now());
         let (entries, total) = fleet_cost_entries(&cache.costs);
         let by_env: Vec<String> = entries
             .iter()
@@ -2724,7 +2726,7 @@ impl Server {
             util::json_string(&region),
             cache
                 .fetched_at
-                .map(|t| util::json_string(&t.to_rfc3339()))
+                .map(|t| util::json_string(&crate::util::rfc3339(t)))
                 .unwrap_or_else(|| "null".into()),
             by_env.join(",")
         ))

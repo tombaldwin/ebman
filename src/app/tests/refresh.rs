@@ -153,17 +153,17 @@ fn format_app_versions_marks_deployed_when_present() {
 #[test]
 fn format_deploy_preview_happy_path() {
     use crate::aws::AppVersion;
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let versions = vec![
         AppVersion {
             label: "build-142".into(),
             description: "fix: idempotent retries".into(),
-            created: Some(now - chrono::Duration::hours(2)),
+            created: Some(now - jiff::SignedDuration::from_hours(2)),
         },
         AppVersion {
             label: "build-141".into(),
             description: "feat: /metrics endpoint".into(),
-            created: Some(now - chrono::Duration::days(1)),
+            created: Some(now - jiff::SignedDuration::from_hours(24)),
         },
     ];
     let body = crate::app::format_deploy_preview("poly-prod", "build-141", "build-142", &versions);
@@ -178,17 +178,17 @@ fn format_deploy_preview_happy_path() {
 #[test]
 fn format_deploy_preview_rollback_warning_fires_when_older() {
     use crate::aws::AppVersion;
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let versions = vec![
         AppVersion {
             label: "build-old".into(),
             description: String::new(),
-            created: Some(now - chrono::Duration::days(7)),
+            created: Some(now - jiff::SignedDuration::from_hours(24 * 7)),
         },
         AppVersion {
             label: "build-new".into(),
             description: String::new(),
-            created: Some(now - chrono::Duration::hours(1)),
+            created: Some(now - jiff::SignedDuration::from_hours(1)),
         },
     ];
     // Deploying the OLDER version on top of the NEWER one → rollback.
@@ -205,7 +205,7 @@ fn format_deploy_preview_unknown_label_calls_out_the_gap() {
     let versions = vec![AppVersion {
         label: "build-141".into(),
         description: String::new(),
-        created: Some(chrono::Utc::now()),
+        created: Some(jiff::Timestamp::now()),
     }];
     let body = crate::app::format_deploy_preview(
         "poly-prod",
@@ -335,8 +335,12 @@ fn format_lineage_shows_gap_and_span_between_deploys() {
     // Δ-since-previous and `took` lines appear when timestamps
     // allow the maths. Empty event window → stub body so the
     // operator isn't left wondering whether the fetch failed.
-    use chrono::TimeZone;
-    let ts = |h, mi| chrono::Utc.with_ymd_and_hms(2026, 5, 24, h, mi, 0).unwrap();
+    let ts = |h, mi| {
+        jiff::civil::datetime(2026, 5, 24, h, mi, 0, 0)
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
+    };
     let mk = |t, vl: &str| crate::aws::Event {
         at: Some(t),
         env: "e".into(),
@@ -423,14 +427,14 @@ async fn ssh_with_instance_id_arg_queues_pending_shell_target() {
 #[test]
 fn deploy_snapshot_round_trips_through_persisted_form() {
     // Capture → serialize → parse must produce a snapshot equal
-    // (up to chrono precision) to the original. The pipe separator
+    // (to the nanosecond) to the original. The pipe separator
     // doesn't collide with any legal version-label character.
-    use chrono::TimeZone;
     let original = DeploySnapshot {
         previous_version_label: "build-825".into(),
-        taken_at: chrono::Utc
-            .with_ymd_and_hms(2026, 5, 25, 14, 30, 0)
-            .unwrap(),
+        taken_at: jiff::civil::datetime(2026, 5, 25, 14, 30, 0, 0)
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp(),
     };
     let raw = original.to_persisted();
     assert_eq!(raw, "build-825|2026-05-25T14:30:00+00:00");
@@ -468,14 +472,14 @@ async fn rebuild_clears_armed_watchdogs_and_snapshots() {
     // deadline message can't trigger a spurious rollback in the
     // wrong account/region.
     let mut app = test_app();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     app.armed_watchdogs.insert(
         home_key("prod"),
         ArmedWatchdog {
             env_name: "prod".into(),
             target_label: "build-old".into(),
             armed_at: now,
-            deadline_at: now + chrono::Duration::seconds(300),
+            deadline_at: now + jiff::SignedDuration::from_secs(300),
         },
     );
     app.deploy_snapshots.insert(
@@ -613,14 +617,14 @@ async fn apply_refresh_keeps_watching_when_status_is_updating_even_if_health_is_
     // otherwise the operator gets a false "✓ deploy reached
     // Green" pin before the deploy has actually started.
     let mut app = test_app();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     app.watching_deploys.insert(
         home_key("prod"),
         WatchingDeploy {
             env_name: "prod".into(),
             target_label: "build-900".into(),
             armed_at: now,
-            deadline_at: now + chrono::Duration::seconds(300),
+            deadline_at: now + jiff::SignedDuration::from_secs(300),
         },
     );
     let mut env = mk_env("prod", "shop", "Web", "Green");
@@ -644,7 +648,7 @@ async fn apply_refresh_keeps_armed_watchdog_when_status_is_updating_even_if_heal
     // otherwise the rollback safety net evaporates before the
     // deploy has actually rolled.
     let mut app = test_app();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     app.deploy_snapshots.insert(
         home_key("prod"),
         DeploySnapshot {
@@ -658,7 +662,7 @@ async fn apply_refresh_keeps_armed_watchdog_when_status_is_updating_even_if_heal
             env_name: "prod".into(),
             target_label: "build-820".into(),
             armed_at: now,
-            deadline_at: now + chrono::Duration::seconds(300),
+            deadline_at: now + jiff::SignedDuration::from_secs(300),
         },
     );
     let mut env = mk_env("prod", "shop", "Web", "Green");
@@ -802,7 +806,7 @@ async fn handle_undo_captured_pushes_into_history_with_cap() {
             to_set: vec![("ns".into(), format!("k{i}"), "v".into())],
             to_remove: vec![],
             original_summary: format!("write #{i}"),
-            captured_at: chrono::Utc::now(),
+            captured_at: jiff::Timestamp::now(),
         };
         app.handle_msg(AppMsg::UndoCaptured {
             gen: app.generation,
@@ -893,14 +897,14 @@ async fn apply_refresh_drains_watching_deploy_on_green() {
     // pinned success. Operator sees "✓ deploy reached Green: prod"
     // without having to stare at the table.
     let mut app = test_app();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     app.watching_deploys.insert(
         home_key("prod"),
         WatchingDeploy {
             env_name: "prod".into(),
             target_label: "build-900".into(),
             armed_at: now,
-            deadline_at: now + chrono::Duration::seconds(300),
+            deadline_at: now + jiff::SignedDuration::from_secs(300),
         },
     );
     app.apply_refresh(
@@ -929,14 +933,14 @@ async fn apply_refresh_drains_watching_deploy_on_timeout() {
     // timeout error. The error pin survives the auto-clear at the
     // bottom of apply_refresh.
     let mut app = test_app();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     app.watching_deploys.insert(
         home_key("prod"),
         WatchingDeploy {
             env_name: "prod".into(),
             target_label: "build-900".into(),
-            armed_at: now - chrono::Duration::seconds(600),
-            deadline_at: now - chrono::Duration::seconds(60),
+            armed_at: now - jiff::SignedDuration::from_secs(600),
+            deadline_at: now - jiff::SignedDuration::from_secs(60),
         },
     );
     app.apply_refresh(
@@ -966,8 +970,8 @@ async fn rebuild_clears_watching_deploys() {
         WatchingDeploy {
             env_name: "prod".into(),
             target_label: "build-900".into(),
-            armed_at: chrono::Utc::now(),
-            deadline_at: chrono::Utc::now() + chrono::Duration::seconds(300),
+            armed_at: jiff::Timestamp::now(),
+            deadline_at: jiff::Timestamp::now() + jiff::SignedDuration::from_secs(300),
         },
     );
     let _cache_guard = crate::aws::CACHE_TEST_LOCK.lock().await;
@@ -987,14 +991,14 @@ fn soonest_watching_deploy_picks_earliest_deadline() {
     // the soonest_armed_rollback contract.
     let mut map: std::collections::BTreeMap<crate::app::EnvKey, WatchingDeploy> =
         std::collections::BTreeMap::new();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     map.insert(
         home_key("later"),
         WatchingDeploy {
             env_name: "later".into(),
             target_label: "v2".into(),
             armed_at: now,
-            deadline_at: now + chrono::Duration::seconds(600),
+            deadline_at: now + jiff::SignedDuration::from_secs(600),
         },
     );
     map.insert(
@@ -1003,7 +1007,7 @@ fn soonest_watching_deploy_picks_earliest_deadline() {
             env_name: "sooner".into(),
             target_label: "v1".into(),
             armed_at: now,
-            deadline_at: now + chrono::Duration::seconds(120),
+            deadline_at: now + jiff::SignedDuration::from_secs(120),
         },
     );
     let (env, _remaining) = soonest_watching_deploy(&map, now).expect("not empty");
@@ -1037,7 +1041,7 @@ async fn promote_env_composes_with_watchdog_flags() {
 fn soonest_watching_deploy_empty_returns_none() {
     let map: std::collections::BTreeMap<crate::app::EnvKey, WatchingDeploy> =
         std::collections::BTreeMap::new();
-    assert!(soonest_watching_deploy(&map, chrono::Utc::now()).is_none());
+    assert!(soonest_watching_deploy(&map, jiff::Timestamp::now()).is_none());
 }
 
 #[tokio::test]
@@ -1046,7 +1050,7 @@ async fn abort_rollback_named_env_disarms_just_that_one() {
     // armed (and the deadline can still fire — apply_refresh
     // will decide as normal).
     let mut app = test_app();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     for env in ["prod", "staging"] {
         app.armed_watchdogs.insert(
             home_key(env),
@@ -1054,7 +1058,7 @@ async fn abort_rollback_named_env_disarms_just_that_one() {
                 env_name: env.into(),
                 target_label: "build-820".into(),
                 armed_at: now,
-                deadline_at: now + chrono::Duration::seconds(300),
+                deadline_at: now + jiff::SignedDuration::from_secs(300),
             },
         );
     }
@@ -1093,7 +1097,7 @@ async fn abort_rollback_no_args_drains_every_watchdog() {
     // No arg → drain all. Status names them so the operator can
     // see what was cleared.
     let mut app = test_app();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     for env in ["a", "b", "c"] {
         app.armed_watchdogs.insert(
             home_key(env),
@@ -1101,7 +1105,7 @@ async fn abort_rollback_no_args_drains_every_watchdog() {
                 env_name: env.into(),
                 target_label: "x".into(),
                 armed_at: now,
-                deadline_at: now + chrono::Duration::seconds(300),
+                deadline_at: now + jiff::SignedDuration::from_secs(300),
             },
         );
     }
@@ -1136,14 +1140,16 @@ async fn abort_rollback_no_args_empty_is_a_noop_status() {
 #[test]
 fn format_armed_rollbacks_empty_returns_stub() {
     let armed = std::collections::BTreeMap::new();
-    let body = crate::app::format_armed_rollbacks(&armed, chrono::Utc::now());
+    let body = crate::app::format_armed_rollbacks(&armed, jiff::Timestamp::now());
     assert!(body.contains("no auto-rollbacks armed"));
 }
 
 #[test]
 fn format_armed_rollbacks_sorts_by_deadline_ascending() {
-    use chrono::TimeZone;
-    let now = chrono::Utc.with_ymd_and_hms(2026, 5, 25, 12, 0, 0).unwrap();
+    let now = jiff::civil::datetime(2026, 5, 25, 12, 0, 0, 0)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     let mut armed = std::collections::BTreeMap::new();
     // Two watchdogs — `staging-api` deadlines first.
     armed.insert(
@@ -1151,8 +1157,8 @@ fn format_armed_rollbacks_sorts_by_deadline_ascending() {
         ArmedWatchdog {
             env_name: "prod-api".into(),
             target_label: "build-820".into(),
-            armed_at: now - chrono::Duration::seconds(60),
-            deadline_at: now + chrono::Duration::seconds(300),
+            armed_at: now - jiff::SignedDuration::from_secs(60),
+            deadline_at: now + jiff::SignedDuration::from_secs(300),
         },
     );
     armed.insert(
@@ -1160,8 +1166,8 @@ fn format_armed_rollbacks_sorts_by_deadline_ascending() {
         ArmedWatchdog {
             env_name: "staging-api".into(),
             target_label: "build-822".into(),
-            armed_at: now - chrono::Duration::seconds(30),
-            deadline_at: now + chrono::Duration::seconds(60),
+            armed_at: now - jiff::SignedDuration::from_secs(30),
+            deadline_at: now + jiff::SignedDuration::from_secs(60),
         },
     );
     let body = crate::app::format_armed_rollbacks(&armed, now);
@@ -1180,16 +1186,18 @@ fn format_armed_rollbacks_sorts_by_deadline_ascending() {
 
 #[test]
 fn format_armed_rollbacks_expired_deadline_reads_as_expired() {
-    use chrono::TimeZone;
-    let now = chrono::Utc.with_ymd_and_hms(2026, 5, 25, 12, 0, 0).unwrap();
+    let now = jiff::civil::datetime(2026, 5, 25, 12, 0, 0, 0)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     let mut armed = std::collections::BTreeMap::new();
     armed.insert(
         home_key("prod-api"),
         ArmedWatchdog {
             env_name: "prod-api".into(),
             target_label: "build-820".into(),
-            armed_at: now - chrono::Duration::seconds(600),
-            deadline_at: now - chrono::Duration::seconds(5),
+            armed_at: now - jiff::SignedDuration::from_secs(600),
+            deadline_at: now - jiff::SignedDuration::from_secs(5),
         },
     );
     let body = crate::app::format_armed_rollbacks(&armed, now);
@@ -1201,8 +1209,10 @@ fn format_armed_rollbacks_expired_deadline_reads_as_expired() {
 
 #[test]
 fn soonest_armed_rollback_picks_the_earliest_deadline() {
-    use chrono::TimeZone;
-    let now = chrono::Utc.with_ymd_and_hms(2026, 5, 25, 12, 0, 0).unwrap();
+    let now = jiff::civil::datetime(2026, 5, 25, 12, 0, 0, 0)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .unwrap()
+        .timestamp();
     let mut armed = std::collections::BTreeMap::new();
     armed.insert(
         home_key("later"),
@@ -1210,7 +1220,7 @@ fn soonest_armed_rollback_picks_the_earliest_deadline() {
             env_name: "later".into(),
             target_label: "x".into(),
             armed_at: now,
-            deadline_at: now + chrono::Duration::seconds(600),
+            deadline_at: now + jiff::SignedDuration::from_secs(600),
         },
     );
     armed.insert(
@@ -1219,7 +1229,7 @@ fn soonest_armed_rollback_picks_the_earliest_deadline() {
             env_name: "sooner".into(),
             target_label: "x".into(),
             armed_at: now,
-            deadline_at: now + chrono::Duration::seconds(60),
+            deadline_at: now + jiff::SignedDuration::from_secs(60),
         },
     );
     let (env, remaining) = crate::app::soonest_armed_rollback(&armed, now).expect("one armed");
@@ -1231,7 +1241,7 @@ fn soonest_armed_rollback_picks_the_earliest_deadline() {
 #[test]
 fn soonest_armed_rollback_returns_none_when_empty() {
     let armed = std::collections::BTreeMap::new();
-    assert!(crate::app::soonest_armed_rollback(&armed, chrono::Utc::now()).is_none());
+    assert!(crate::app::soonest_armed_rollback(&armed, jiff::Timestamp::now()).is_none());
 }
 
 #[tokio::test]
@@ -1241,14 +1251,14 @@ async fn refresh_early_disarms_armed_watchdog_when_env_goes_green() {
     // apply_refresh should clear the watchdog and surface the
     // disarm to the operator — without waiting for the 5m timer.
     let mut app = test_app();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     app.armed_watchdogs.insert(
         home_key("prod"),
         ArmedWatchdog {
             env_name: "prod".into(),
             target_label: "build-old".into(),
             armed_at: now,
-            deadline_at: now + chrono::Duration::seconds(300),
+            deadline_at: now + jiff::SignedDuration::from_secs(300),
         },
     );
     // Refresh delivers a Green prod env.
@@ -1273,14 +1283,14 @@ async fn refresh_leaves_watchdog_armed_when_env_still_non_green() {
     // Inverse: env is Red on the refresh tick → watchdog stays
     // armed (the deadline timer is the next checkpoint).
     let mut app = test_app();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     app.armed_watchdogs.insert(
         home_key("prod"),
         ArmedWatchdog {
             env_name: "prod".into(),
             target_label: "build-old".into(),
             armed_at: now,
-            deadline_at: now + chrono::Duration::seconds(300),
+            deadline_at: now + jiff::SignedDuration::from_secs(300),
         },
     );
     app.apply_refresh(
@@ -1310,7 +1320,7 @@ async fn auto_rollback_check_is_noop_when_no_watchdog_armed() {
         home_key("prod"),
         DeploySnapshot {
             previous_version_label: "build-old".into(),
-            taken_at: chrono::Utc::now(),
+            taken_at: jiff::Timestamp::now(),
         },
     );
     let pending_before = app.pending_actions.len();
@@ -1339,14 +1349,14 @@ async fn apply_refresh_disarms_armed_watchdog_when_env_reaches_green() {
     // deploy succeeded, env Green, watchdog disarms with a
     // status toast.
     let mut app = test_app();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     app.armed_watchdogs.insert(
         home_key("prod"),
         ArmedWatchdog {
             env_name: "prod".into(),
             target_label: "build-old".into(),
             armed_at: now,
-            deadline_at: now + chrono::Duration::seconds(300),
+            deadline_at: now + jiff::SignedDuration::from_secs(300),
         },
     );
     app.apply_refresh(
@@ -1370,14 +1380,14 @@ async fn apply_refresh_keeps_watchdog_armed_before_deadline_even_when_non_green(
     // invariant — deploys often run Yellow for a minute before
     // settling Green.
     let mut app = test_app();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     app.armed_watchdogs.insert(
         home_key("prod"),
         ArmedWatchdog {
             env_name: "prod".into(),
             target_label: "build-old".into(),
             armed_at: now,
-            deadline_at: now + chrono::Duration::seconds(300),
+            deadline_at: now + jiff::SignedDuration::from_secs(300),
         },
     );
     app.deploy_snapshots.insert(
@@ -1410,14 +1420,14 @@ async fn apply_refresh_errors_when_deadline_passed_but_no_snapshot() {
     // snapshot. Surface a clear error pointing the operator at
     // manual rollback rather than silently no-op.
     let mut app = test_app();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     app.armed_watchdogs.insert(
         home_key("prod"),
         ArmedWatchdog {
             env_name: "prod".into(),
             target_label: "build-old".into(),
-            armed_at: now - chrono::Duration::seconds(600),
-            deadline_at: now - chrono::Duration::seconds(1),
+            armed_at: now - jiff::SignedDuration::from_secs(600),
+            deadline_at: now - jiff::SignedDuration::from_secs(1),
         },
     );
     // deploy_snapshots intentionally empty.
@@ -1617,7 +1627,7 @@ fn event_tail_gap_marker_survives_an_active_filter() {
 
     // A real event that doesn't match is still filtered.
     let other = crate::aws::Event {
-        at: Some(chrono::Utc::now()),
+        at: Some(jiff::Timestamp::now()),
         env: "api-prod".into(),
         application: "poly".into(),
         message: "deployed".into(),
@@ -1659,7 +1669,7 @@ async fn a_truncated_poll_is_still_reported_after_the_marker_is_evicted() {
     let mut batch = vec![marker];
     for i in 0..crate::app::EVENT_TAIL_MAX_EVENTS {
         batch.push(crate::aws::Event {
-            at: Some(chrono::Utc::now()),
+            at: Some(jiff::Timestamp::now()),
             env: "api-prod".into(),
             application: "poly".into(),
             message: format!("event {i}"),

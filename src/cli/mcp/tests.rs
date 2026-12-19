@@ -7393,7 +7393,7 @@ async fn freeze_fleet_will_not_reverse_a_fresh_thaw() {
 
     // A thaw that has run out binds nothing.
     let t = store.recently_thawed().expect("still holds");
-    store.write_test_thawed(&t.marker, t.thawed_at - chrono::Duration::minutes(31));
+    store.write_test_thawed(&t.marker, t.thawed_at - jiff::SignedDuration::from_mins(31));
     let (is_error, body) = call(&server, "freeze_fleet", json!({"reason": "bad deploy"})).await;
     assert!(!is_error, "{body}");
     assert!(store.active().is_some());

@@ -169,7 +169,7 @@ fn series_row(s: &AppSeries, label_w: usize, width: u16, theme: &Theme) -> Line<
         ),
     ];
     let used: usize = spans.iter().map(Span::width).sum();
-    let stale = stale_group(&s.points, chrono::Utc::now(), theme);
+    let stale = stale_group(&s.points, jiff::Timestamp::now(), theme);
     let groups: Vec<Vec<Span<'static>>> = stale
         .into_iter()
         .chain(s.instances.iter().map(|(id, points)| {
@@ -191,14 +191,14 @@ fn series_row(s: &AppSeries, label_w: usize, width: u16, theme: &Theme) -> Line<
 /// Past this, a series' latest value is marked with its age: a metric
 /// the app stopped publishing would otherwise read as current, since
 /// the sparkline spaces points by count, not by time.
-const STALE_AFTER: chrono::TimeDelta = chrono::TimeDelta::minutes(5);
+const STALE_AFTER: jiff::SignedDuration = jiff::SignedDuration::from_mins(5);
 
 /// `stale 12m`, in the warning colour, when the latest point is older
 /// than [`STALE_AFTER`]; drawn first in the row's trailing fields so it
 /// is the last thing a narrow terminal drops.
 fn stale_group(
     points: &[crate::app_tab::Point],
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     theme: &Theme,
 ) -> Option<Vec<Span<'static>>> {
     let (t, _) = points.last()?;
@@ -362,7 +362,7 @@ fn top_error_rows(
         }
         return;
     };
-    let age = humanize_age(chrono::Utc::now() - t.fetched_at);
+    let age = humanize_age(jiff::Timestamp::now() - t.fetched_at);
     lines.push(Line::from(Span::styled(
         format!(
             "top errors (last {window}m of {}, {age} ago, ^R to rerun)",
@@ -608,7 +608,7 @@ fn resource_row(r: &ResourceRow, label_w: usize, width: u16, theme: &Theme) -> L
         ),
     ];
     let used: usize = spans.iter().map(Span::width).sum();
-    let stale = headline.and_then(|(_, points)| stale_group(points, chrono::Utc::now(), theme));
+    let stale = headline.and_then(|(_, points)| stale_group(points, jiff::Timestamp::now(), theme));
     let groups: Vec<Vec<Span<'static>>> = stale
         .into_iter()
         .chain(rest.iter().filter_map(|(m, points)| {
@@ -875,8 +875,8 @@ mod tests {
     #[test]
     fn a_value_older_than_five_minutes_is_marked_with_its_age() {
         let theme = Theme::dark();
-        let now = chrono::DateTime::from_timestamp(10_000, 0).unwrap();
-        let at = |secs_ago: i64| vec![(now - chrono::Duration::seconds(secs_ago), 1.0)];
+        let now = jiff::Timestamp::new(10_000, 0).ok().unwrap();
+        let at = |secs_ago: i64| vec![(now - jiff::SignedDuration::from_secs(secs_ago), 1.0)];
         assert_eq!(
             stale_group(&at(60), now, &theme),
             None,

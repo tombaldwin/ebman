@@ -23,7 +23,7 @@ fn render_fleet_cost_breaks_down_by_app_tier_health() {
     costs.insert(home_key("api-staging"), 25.5);
     costs.insert(home_key("worker-prod"), 40.0);
     costs.insert(home_key("billing-prod"), 60.25);
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let body = crate::app::render_fleet_cost(&envs, &costs, "us-east-1", Some(now), now);
     assert!(body.contains("Total: $225.75/mo"), "total: {body}");
     assert!(body.contains("4 env(s) covered"), "covered count: {body}");
@@ -45,7 +45,7 @@ fn render_fleet_cost_flags_uncovered_envs() {
     ];
     let mut costs = std::collections::BTreeMap::new();
     costs.insert(home_key("api-prod"), 50.0);
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let body = crate::app::render_fleet_cost(&envs, &costs, "us-east-1", Some(now), now);
     assert!(
         body.contains("1 env(s) covered, 1 without cost data"),
@@ -58,8 +58,8 @@ fn render_fleet_cost_flags_stale_cache() {
     let envs = vec![mk_env("a", "x", "Web", "Green")];
     let mut costs = std::collections::BTreeMap::new();
     costs.insert(home_key("a"), 10.0);
-    let now = chrono::Utc::now();
-    let stale = now - chrono::Duration::hours(36);
+    let now = jiff::Timestamp::now();
+    let stale = now - jiff::SignedDuration::from_hours(36);
     let body = crate::app::render_fleet_cost(&envs, &costs, "us-east-1", Some(stale), now);
     assert!(body.contains("stale"), "stale marker: {body}");
 }
@@ -69,7 +69,7 @@ fn render_fleet_cost_no_freshness_line_when_unset() {
     let envs = vec![mk_env("a", "x", "Web", "Green")];
     let mut costs = std::collections::BTreeMap::new();
     costs.insert(home_key("a"), 10.0);
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let body = crate::app::render_fleet_cost(&envs, &costs, "us-east-1", None, now);
     assert!(!body.contains("Cached:"), "no cached line: {body}");
     assert!(body.contains("Total: $10.00/mo"));
@@ -139,11 +139,11 @@ async fn a_truncated_cost_refresh_keeps_the_previous_map() {
     // identically to "untagged", while `:fleet-cost` under-reported.
     let mut app = test_app();
     app.costs
-        .set_complete([(home_key("api-prod"), 100.0)], chrono::Utc::now());
+        .set_complete([(home_key("api-prod"), 100.0)], jiff::Timestamp::now());
     app.costs
-        .set_complete([(home_key("web-prod"), 200.0)], chrono::Utc::now());
+        .set_complete([(home_key("web-prod"), 200.0)], jiff::Timestamp::now());
     app.costs
-        .set_complete([(home_key("worker-prod"), 50.0)], chrono::Utc::now());
+        .set_complete([(home_key("worker-prod"), 50.0)], jiff::Timestamp::now());
     let before = app.costs.by_env().clone();
 
     app.handle_msg(AppMsg::CostsFetched {
@@ -206,7 +206,7 @@ async fn a_truncated_cost_refresh_with_nothing_cached_shows_what_it_has() {
 async fn a_complete_cost_refresh_replaces_the_map() {
     let mut app = test_app();
     app.costs
-        .set_complete([(home_key("stale"), 999.0)], chrono::Utc::now());
+        .set_complete([(home_key("stale"), 999.0)], jiff::Timestamp::now());
 
     app.handle_msg(AppMsg::CostsFetched {
         gen: app.generation,
@@ -354,7 +354,7 @@ async fn switching_context_resets_the_cost_completeness_verdict() {
     let mut app = test_app();
     app.costs.set_enabled(true); // `:cost off` early-returns when already off
     app.costs
-        .set_complete([(home_key("old"), 1.0)], chrono::Utc::now());
+        .set_complete([(home_key("old"), 1.0)], jiff::Timestamp::now());
     // A partial walk: `set_partial` is the only way to reach this state now.
     app.costs.set_partial(app.costs.by_env().clone());
     app.execute_command("cost off");
@@ -376,7 +376,7 @@ async fn cost_on_retries_an_incomplete_walk_instead_of_saying_already_on() {
     let mut app = test_app();
     app.costs.set_enabled(true);
     app.costs
-        .set_complete([(home_key("api-prod"), 1.0)], chrono::Utc::now());
+        .set_complete([(home_key("api-prod"), 1.0)], jiff::Timestamp::now());
     // A partial walk: `set_partial` is the only way to reach this state now.
     app.costs.set_partial(app.costs.by_env().clone());
 
@@ -392,7 +392,7 @@ async fn cost_on_retries_an_incomplete_walk_instead_of_saying_already_on() {
     // now means saying so through `set_complete`, which also stamps the
     // fetch time — you can no longer flip the flag on its own.
     app.costs
-        .set_complete(app.costs.by_env().clone(), chrono::Utc::now());
+        .set_complete(app.costs.by_env().clone(), jiff::Timestamp::now());
     app.execute_command("cost on");
     let msg = app.status_message.as_deref().unwrap_or_default();
     assert!(msg.contains("already on"), "{msg:?}");
@@ -409,7 +409,7 @@ async fn cost_status_does_not_call_a_partial_result_cached() {
     // this land" cannot be set independently of the data any more.
     app.costs.set_complete(
         [(home_key("api-prod"), 1.0)],
-        chrono::Utc::now() - chrono::Duration::hours(3),
+        jiff::Timestamp::now() - jiff::SignedDuration::from_hours(3),
     );
     // A partial walk: `set_partial` is the only way to reach this state now.
     app.costs.set_partial(app.costs.by_env().clone());
@@ -571,7 +571,7 @@ fn an_unknown_instance_type_has_no_price() {
 fn fleet_cost_header_reports_gaps_and_staleness_only_when_real() {
     use crate::app::render_fleet_cost;
 
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let envs = vec![
         mk_env("api-prod", "shop", "WebServer", "Green"),
         mk_env("worker-prod", "shop", "Worker", "Green"),
@@ -599,12 +599,12 @@ fn fleet_cost_header_reports_gaps_and_staleness_only_when_real() {
     // Staleness is a 24-hour threshold: `24 * 60 * 60` seconds. The
     // sweep found both `*` operators survivable, and `24 + 60 + 60`
     // (144s) or `24 / 60 / 60` (0s) would mark every cache stale.
-    let day = chrono::Duration::hours(24);
+    let day = jiff::SignedDuration::from_hours(24);
     let fresh = render_fleet_cost(
         &envs,
         &priced,
         "us-east-1",
-        Some(now - day + chrono::Duration::minutes(1)),
+        Some(now - day + jiff::SignedDuration::from_mins(1)),
         now,
     );
     assert!(
@@ -615,7 +615,7 @@ fn fleet_cost_header_reports_gaps_and_staleness_only_when_real() {
         &envs,
         &priced,
         "us-east-1",
-        Some(now - day - chrono::Duration::minutes(1)),
+        Some(now - day - jiff::SignedDuration::from_mins(1)),
         now,
     );
     assert!(

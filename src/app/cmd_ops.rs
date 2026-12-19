@@ -79,7 +79,7 @@ impl App {
                         ..Default::default()
                     },
                 );
-                let age = (chrono::Utc::now() - snapshot.taken_at).num_seconds();
+                let age = (jiff::Timestamp::now() - snapshot.taken_at).as_secs();
                 self.status_message = Some(format!(
                     "rollback target: {} (from snapshot taken {}s ago)",
                     snapshot.previous_version_label, age

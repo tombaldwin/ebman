@@ -654,8 +654,8 @@ pub(super) fn draw_log_tail_overlay(f: &mut Frame, area: Rect, app: &App) {
                 continue;
             }
         }
-        let dt = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ev.timestamp_ms)
-            .unwrap_or_else(chrono::Utc::now);
+        let dt = jiff::Timestamp::from_millisecond(ev.timestamp_ms)
+            .unwrap_or_else(|_| jiff::Timestamp::now());
         let stream_tail: String = ev
             .stream
             .chars()
@@ -669,7 +669,7 @@ pub(super) fn draw_log_tail_overlay(f: &mut Frame, area: Rect, app: &App) {
         let stream_style = Style::default().fg(theme.title_alt);
         let msg_style = Style::default().fg(theme.text);
         lines.push(Line::from(vec![
-            Span::styled(format!("{}  ", dt.format("%H:%M:%S")), ts_style),
+            Span::styled(format!("{}  ", dt.strftime("%H:%M:%S")), ts_style),
             Span::styled(format!("{stream_tail}  "), stream_style),
             Span::styled(ev.message.clone(), msg_style),
         ]));
@@ -719,7 +719,7 @@ pub(super) fn draw_event_tail_overlay(f: &mut Frame, area: Rect, app: &App) {
         }
         let ts = ev
             .at
-            .map(|at| at.format("%H:%M:%S").to_string())
+            .map(|at| at.strftime("%H:%M:%S").to_string())
             .unwrap_or_else(|| "--:--:--".into());
         let sev_style = crate::ui::event_severity_style(&ev.severity, theme);
         lines.push(Line::from(vec![
@@ -1084,8 +1084,8 @@ pub(super) fn why_overlay_title(env_name: &str, health: &str) -> String {
 pub(super) fn format_why_event(e: &crate::aws::Event) -> String {
     let when =
         e.at.map(|t| {
-            t.with_timezone(&chrono::Local)
-                .format("%Y-%m-%d %H:%M:%S %Z")
+            t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                .strftime("%Y-%m-%d %H:%M:%S %Z")
                 .to_string()
         })
         .unwrap_or_else(|| "(unknown time)".into());
@@ -1124,8 +1124,8 @@ pub(super) fn format_why_deploy(v: &crate::aws::AppVersion) -> String {
     let when = v
         .created
         .map(|t| {
-            t.with_timezone(&chrono::Local)
-                .format("%Y-%m-%d %H:%M:%S %Z")
+            t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                .strftime("%Y-%m-%d %H:%M:%S %Z")
                 .to_string()
         })
         .unwrap_or_else(|| "(unknown time)".into());
@@ -1231,7 +1231,7 @@ pub(super) fn draw_why_red_overlay(f: &mut Frame, area: Rect, app: &mut App) {
     let popup = overlay_rect(OverlaySize::Wide, area);
     f.render_widget(Clear, popup);
     let theme = &app.theme;
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let mut lines: Vec<Line> = Vec::new();
     let section = |title: &str| -> Line<'static> {
         Line::from(Span::styled(
@@ -1322,7 +1322,7 @@ pub(super) fn draw_why_red_overlay(f: &mut Frame, area: Rect, app: &mut App) {
             Style::default().fg(theme.health_red),
         ))),
         Some(Ok(evs)) => {
-            let cutoff = now - chrono::Duration::minutes(30);
+            let cutoff = now - jiff::SignedDuration::from_mins(30);
             let recent: Vec<&crate::aws::Event> = evs
                 .iter()
                 .filter(|e| e.at.map(|t| t >= cutoff).unwrap_or(true))
@@ -1333,8 +1333,12 @@ pub(super) fn draw_why_red_overlay(f: &mut Frame, area: Rect, app: &mut App) {
             } else {
                 for e in recent {
                     let when =
-                        e.at.map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
-                            .unwrap_or_else(|| "??:??".into());
+                        e.at.map(|t| {
+                            t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                                .strftime("%H:%M")
+                                .to_string()
+                        })
+                        .unwrap_or_else(|| "??:??".into());
                     let sev_style = crate::ui::event_severity_style(&e.severity, theme);
                     items.push((
                         crate::app::WhyItem::Describe(format_why_event(e)),
@@ -1483,7 +1487,7 @@ pub(super) fn draw_why_red_overlay(f: &mut Frame, area: Rect, app: &mut App) {
                             for (i, m) in msgs.iter().enumerate() {
                                 let when = m
                                     .sent_at
-                                    .map(|t| humanize_age(now.signed_duration_since(t)))
+                                    .map(|t| humanize_age(now.duration_since(t)))
                                     .unwrap_or_else(|| "—".into());
                                 items.push((crate::app::WhyItem::OpenDlq, lines.len()));
                                 lines.push(Line::from(vec![
@@ -1614,7 +1618,7 @@ pub(super) fn draw_why_red_overlay(f: &mut Frame, area: Rect, app: &mut App) {
                 for v in vers.iter().take(5) {
                     let when = v
                         .created
-                        .map(|t| humanize_age(now.signed_duration_since(t)))
+                        .map(|t| humanize_age(now.duration_since(t)))
                         .unwrap_or_else(|| "—".into());
                     let when_style = Style::default().fg(age_color(v.created, now, theme));
                     let mut spans = vec![

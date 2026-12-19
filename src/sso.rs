@@ -1,7 +1,5 @@
 use std::path::PathBuf;
 
-use chrono::{DateTime, Utc};
-
 /// Where the AWS CLI / SDK stash SSO session tokens. Each file is a JSON blob
 /// with at least `accessToken` and `expiresAt` (ISO-8601 UTC). We don't care
 /// which token belongs to which profile — for the "session expiring in N
@@ -16,11 +14,11 @@ fn cache_dir() -> PathBuf {
 
 /// Latest still-valid `expiresAt` across the SSO cache, or `None` if there are
 /// no unexpired tokens (or the cache directory doesn't exist).
-pub(crate) fn latest_session_expiry() -> Option<DateTime<Utc>> {
+pub(crate) fn latest_session_expiry() -> Option<jiff::Timestamp> {
     let dir = cache_dir();
     let entries = std::fs::read_dir(&dir).ok()?;
-    let now = Utc::now();
-    let mut best: Option<DateTime<Utc>> = None;
+    let now = jiff::Timestamp::now();
+    let mut best: Option<jiff::Timestamp> = None;
     for e in entries.flatten() {
         let path = e.path();
         if path.extension().and_then(|s| s.to_str()) != Some("json") {
@@ -57,7 +55,7 @@ fn is_access_token_blob(text: &str) -> bool {
 
 /// Minimal JSON-string extractor for `"expiresAt": "<RFC3339>"`. Avoids pulling
 /// in a JSON dep for this one field; the SSO cache file is always a flat object.
-fn extract_expires_at(text: &str) -> Option<DateTime<Utc>> {
+fn extract_expires_at(text: &str) -> Option<jiff::Timestamp> {
     let key = "\"expiresAt\"";
     let i = text.find(key)?;
     let after = &text[i + key.len()..];
@@ -67,9 +65,7 @@ fn extract_expires_at(text: &str) -> Option<DateTime<Utc>> {
     let rest = &after[q1 + 1..];
     let q2 = rest.find('"')?;
     let value = &rest[..q2];
-    DateTime::parse_from_rfc3339(value)
-        .ok()
-        .map(|d| d.with_timezone(&Utc))
+    value.parse::<jiff::Timestamp>().ok()
 }
 
 #[cfg(test)]
@@ -94,7 +90,7 @@ mod tests {
         let s =
             r#"{"startUrl":"https://x","accessToken":"abc","expiresAt":"2030-01-02T03:04:05Z"}"#;
         let at = extract_expires_at(s).unwrap();
-        assert_eq!(at.to_rfc3339(), "2030-01-02T03:04:05+00:00");
+        assert_eq!(crate::util::rfc3339(at), "2030-01-02T03:04:05+00:00");
     }
 
     #[test]

@@ -162,7 +162,7 @@ impl<'a> EnvRow<'a> {
             platform_version: &e.platform_version,
             cname: &e.cname,
             version_label: &e.version_label,
-            updated: e.updated.map(|t| t.to_rfc3339()),
+            updated: e.updated.map(crate::util::rfc3339),
             region: e.region.as_deref(),
             firing_alarms: firing.map(|map| {
                 map.get(&e.name)
@@ -394,9 +394,7 @@ mod envs_json_tests {
             cname: String::new(),
             version_label: "build-900".into(),
             arn: None,
-            updated: chrono::DateTime::parse_from_rfc3339("2026-09-17T06:04:50+00:00")
-                .ok()
-                .map(|d| d.with_timezone(&chrono::Utc)),
+            updated: "2026-09-17T06:04:50+00:00".parse::<jiff::Timestamp>().ok(),
             id: None,
             region: Some("us-west-1".into()),
         }

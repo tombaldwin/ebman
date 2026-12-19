@@ -229,7 +229,7 @@ pub struct App {
     /// yellow → green for a single frame which reads as a flicker. Cleared
     /// by the render path once `Instant::now() > t`.
     pub(crate) loading_visible_until: Option<Instant>,
-    pub(crate) last_refresh: Option<chrono::DateTime<chrono::Utc>>,
+    pub(crate) last_refresh: Option<jiff::Timestamp>,
     pub(crate) status_message: Option<String>,
     pub(crate) error_message: Option<String>,
     pub(crate) picker: Option<Picker>,
@@ -374,7 +374,7 @@ pub struct App {
     pub(crate) first_run_hint: bool,
     /// The currently visible overlay popup, if any. See [`Overlay`].
     pub(crate) current_overlay: Option<Overlay>,
-    pub(crate) message_log: VecDeque<(chrono::DateTime<chrono::Utc>, MsgKind, String)>,
+    pub(crate) message_log: VecDeque<(jiff::Timestamp, MsgKind, String)>,
     pub(crate) toasts: VecDeque<Toast>,
     pub(crate) palette_input: TextInput,
     pub(crate) palette_items: Vec<PaletteItem>,
@@ -419,7 +419,7 @@ pub struct App {
     /// Latest still-valid `expiresAt` discovered in `~/.aws/sso/cache`.
     /// Recomputed on every ticker tick — the file is cheap to read and the
     /// user may `aws sso login` from another shell while ebman is open.
-    pub(crate) sso_expiry: Option<chrono::DateTime<chrono::Utc>>,
+    pub(crate) sso_expiry: Option<jiff::Timestamp>,
     /// Rolling list of in-flight + recently-completed action dispatches.
     /// See `PendingAction`. Surfaced as a header chip + `:pending` overlay.
     pub(crate) pending_actions: std::collections::VecDeque<PendingAction>,
@@ -589,11 +589,7 @@ pub(crate) enum AppMsg {
     /// a transient error on one app doesn't blank the column for all.
     AppLatestVersions {
         gen: u64,
-        results: Vec<(
-            String,
-            Option<String>,
-            Option<chrono::DateTime<chrono::Utc>>,
-        )>,
+        results: Vec<(String, Option<String>, Option<jiff::Timestamp>)>,
     },
     /// Per-Worker-env DLQ depth, fanned out after `Refresh` lands. Each
     /// tuple is `(env_name, dlq_visible_count)`; envs whose fetch failed
@@ -1245,7 +1241,7 @@ pub(crate) struct MachineSeed {
     tf_state: Option<crate::terraform::TfState>,
     log_directive: String,
     plugins: BTreeMap<String, crate::plugins::Plugin>,
-    sso_expiry: Option<chrono::DateTime<chrono::Utc>>,
+    sso_expiry: Option<jiff::Timestamp>,
     config_seen: Option<crate::config::ConfigStamp>,
     config_file: Option<std::path::PathBuf>,
     freeze: crate::freeze::FreezeStore,
@@ -2014,7 +2010,8 @@ impl App {
         if self.message_log.len() >= MESSAGE_LOG_CAP {
             self.message_log.pop_front();
         }
-        self.message_log.push_back((chrono::Utc::now(), kind, text));
+        self.message_log
+            .push_back((jiff::Timestamp::now(), kind, text));
     }
 
     fn format_message_log(&self) -> String {
@@ -2044,7 +2041,9 @@ impl App {
         out.push_str("recent messages (most recent last)\n");
         out.push_str("─────────────────────────────────\n\n");
         for (when, kind, text) in &self.message_log {
-            let when = when.with_timezone(&chrono::Local).format("%H:%M:%S");
+            let when = when
+                .to_zoned_datetime(jiff::tz::TimeZone::system())
+                .strftime("%H:%M:%S");
             let tag = match kind {
                 MsgKind::Info => "INFO",
                 MsgKind::Error => "ERR ",
@@ -2328,11 +2327,11 @@ pub(crate) fn compute_traffic_warning(env: &Environment) -> Option<String> {
         return Some(format!("env is {} already", env.status));
     }
     if let Some(updated) = env.updated {
-        let dur = chrono::Utc::now().signed_duration_since(updated);
-        if dur >= chrono::Duration::zero() && dur < chrono::Duration::minutes(5) {
+        let dur = jiff::Timestamp::now().duration_since(updated);
+        if dur >= jiff::SignedDuration::ZERO && dur < jiff::SignedDuration::from_mins(5) {
             return Some(format!(
                 "RECENT CHANGE: updated {}s ago",
-                dur.num_seconds().max(0)
+                dur.as_secs().max(0)
             ));
         }
     }
@@ -2446,8 +2445,8 @@ impl App {
         let when = ev
             .at
             .map(|t| {
-                t.with_timezone(&chrono::Local)
-                    .format("%Y-%m-%d %H:%M:%S")
+                t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                    .strftime("%Y-%m-%d %H:%M:%S")
                     .to_string()
             })
             .unwrap_or_else(|| "—".into());
@@ -2518,7 +2517,7 @@ pub(crate) fn build_undo_entry(
         to_set: reverse_set,
         to_remove: reverse_remove,
         original_summary: original_summary.to_string(),
-        captured_at: chrono::Utc::now(),
+        captured_at: jiff::Timestamp::now(),
     }
 }
 

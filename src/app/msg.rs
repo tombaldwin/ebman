@@ -436,11 +436,7 @@ impl App {
 
     fn handle_app_latest_versions(
         &mut self,
-        results: Vec<(
-            String,
-            Option<String>,
-            Option<chrono::DateTime<chrono::Utc>>,
-        )>,
+        results: Vec<(String, Option<String>, Option<jiff::Timestamp>)>,
     ) {
         let by_name: std::collections::HashMap<_, _> = results
             .into_iter()
@@ -1449,7 +1445,7 @@ impl App {
     ) {
         match result {
             Ok(costs) => {
-                let now = chrono::Utc::now();
+                let now = jiff::Timestamp::now();
                 let n = costs.rows.len();
                 if costs.truncated {
                     // A truncated walk is a failed refresh, not a

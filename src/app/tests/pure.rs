@@ -466,10 +466,7 @@ fn collect_saved_configs_empty_when_no_templates() {
 #[test]
 fn merge_app_latest_versions_carries_previous_values_by_name() {
     use crate::aws::Application;
-    let mk = |name: &str,
-              label: Option<&str>,
-              created: Option<chrono::DateTime<chrono::Utc>>|
-     -> Application {
+    let mk = |name: &str, label: Option<&str>, created: Option<jiff::Timestamp>| -> Application {
         Application {
             name: name.into(),
             description: String::new(),
@@ -481,7 +478,7 @@ fn merge_app_latest_versions_carries_previous_values_by_name() {
             latest_version_created: created,
         }
     };
-    let t0 = chrono::Utc::now();
+    let t0 = jiff::Timestamp::now();
     let prev = vec![
         mk("alpha", Some("build-1"), Some(t0)),
         mk("beta", Some("build-9"), Some(t0)),
@@ -1249,7 +1246,7 @@ async fn the_health_panel_shows_fatal_events() {
     let detail = app.detail.as_mut().expect("detail opened");
     detail.events_request = Default::default();
     detail.events = vec![crate::aws::Event {
-        at: Some(chrono::Utc::now() - chrono::Duration::minutes(2)),
+        at: Some(jiff::Timestamp::now() - jiff::SignedDuration::from_mins(2)),
         env: "api-prod".into(),
         application: "poly".into(),
         message: "SEVERE-CANARY: instance terminated".into(),
@@ -1457,7 +1454,7 @@ async fn the_events_panel_renders_its_rows() {
     app.table_state.select(Some(0));
     app.event_panel.visible = true;
     app.event_panel.events = vec![crate::aws::Event {
-        at: Some(chrono::Utc::now()),
+        at: Some(jiff::Timestamp::now()),
         env: "api-prod".into(),
         application: "poly".into(),
         message: "EVENT-CANARY: deployment failed".into(),
@@ -1639,13 +1636,13 @@ fn a_finished_request_has_no_latest_ticket() {
 fn the_managed_updates_overlay_says_what_is_scheduled_and_what_failed() {
     use crate::app::cmd_managed::format_managed_updates;
     use crate::aws::{ManagedAction, ManagedActionRecord};
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let scheduled = Ok(vec![ManagedAction {
         id: "ma-2".into(),
         action_type: "PlatformUpdate".into(),
         description: "New platform version: 6.1.1".into(),
         status: "Scheduled".into(),
-        window_start: Some(now + chrono::Duration::hours(5)),
+        window_start: Some(now + jiff::SignedDuration::from_hours(5)),
     }]);
     let history = Ok(vec![ManagedActionRecord {
         id: "ma-1".into(),
@@ -1654,8 +1651,8 @@ fn the_managed_updates_overlay_says_what_is_scheduled_and_what_failed() {
         status: "Failed".into(),
         failure_type: "RollbackSuccessful".into(),
         failure_description: "Health checks failed".into(),
-        executed: Some(now - chrono::Duration::days(2)),
-        finished: Some(now - chrono::Duration::days(2)),
+        executed: Some(now - jiff::SignedDuration::from_hours(24 * 2)),
+        finished: Some(now - jiff::SignedDuration::from_hours(24 * 2)),
     }]);
     let text = format_managed_updates(&scheduled, &history, now);
     assert!(
@@ -1708,13 +1705,13 @@ fn the_managed_updates_overlay_says_what_is_scheduled_and_what_failed() {
 fn the_redrive_status_says_how_far_and_how_to_stop_it() {
     use crate::app::cmd_redrive::format_redrives;
     use crate::aws::RedriveTask;
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let running = RedriveTask {
         handle: "t1".into(),
         status: "RUNNING".into(),
         moved: 40,
         to_move: Some(100),
-        started: Some(now - chrono::Duration::minutes(3)),
+        started: Some(now - jiff::SignedDuration::from_mins(3)),
         ..Default::default()
     };
     let failed = RedriveTask {
@@ -1876,7 +1873,7 @@ fn the_listeners_overlay_names_each_certificates_expiry() {
         "",
         "no HTTPS listener, no section"
     );
-    let at = chrono::Utc::now() + chrono::Duration::days(12);
+    let at = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 12);
     let text = format_listener_certs(
         &[
             Ok(CertStatus {

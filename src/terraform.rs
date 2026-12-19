@@ -320,7 +320,7 @@ pub(crate) struct StateProvenance {
     /// The state FILE's mtime — when it was pulled, not when Terraform
     /// last wrote the state. For a human this is the more actionable of
     /// the two: "pulled six days ago" lands faster than a serial.
-    pub pulled_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub pulled_at: Option<jiff::Timestamp>,
 }
 
 impl StateProvenance {
@@ -328,7 +328,7 @@ impl StateProvenance {
         let pulled_at = path
             .and_then(|p| std::fs::metadata(p).ok())
             .and_then(|m| m.modified().ok())
-            .map(chrono::DateTime::<chrono::Utc>::from);
+            .and_then(|t| jiff::Timestamp::try_from(t).ok());
         Self {
             serial: state.serial,
             lineage: state.lineage.clone(),
@@ -553,7 +553,7 @@ pub(crate) fn render_drift_json(
             match p.pulled_at {
                 Some(t) => {
                     out.push('"');
-                    push_escaped(&mut out, &t.to_rfc3339());
+                    push_escaped(&mut out, &crate::util::rfc3339(t));
                     out.push('"');
                 }
                 None => out.push_str("null"),

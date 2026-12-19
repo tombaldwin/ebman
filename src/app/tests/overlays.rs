@@ -117,13 +117,13 @@ fn render_secrets_overlay_empty_no_filter_hints_at_iam() {
 
 #[test]
 fn render_secrets_overlay_lists_metadata_only() {
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let rows = vec![crate::aws::SecretSummary {
         name: "prod/db/password".into(),
         arn: "arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/db/password-AbCdEf".into(),
         description: Some("RDS master".into()),
-        last_changed: Some(now - chrono::Duration::days(3)),
-        last_rotated: Some(now - chrono::Duration::days(30)),
+        last_changed: Some(now - jiff::SignedDuration::from_hours(24 * 3)),
+        last_rotated: Some(now - jiff::SignedDuration::from_hours(24 * 30)),
         kms_key_id: Some("alias/aws/secretsmanager".into()),
     }];
     let body = crate::app::render_secrets_overlay(&rows, None);
@@ -139,12 +139,12 @@ fn render_secrets_overlay_lists_metadata_only() {
 
 #[test]
 fn render_secrets_overlay_marks_never_rotated() {
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let rows = vec![crate::aws::SecretSummary {
         name: "api-key".into(),
         arn: "arn:aws:secretsmanager:us-east-1:1:secret:api-key-x".into(),
         description: None,
-        last_changed: Some(now - chrono::Duration::hours(2)),
+        last_changed: Some(now - jiff::SignedDuration::from_hours(2)),
         last_rotated: None,
         kms_key_id: None,
     }];

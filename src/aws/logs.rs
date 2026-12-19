@@ -35,7 +35,7 @@ pub(crate) struct InsightsResults {
 /// Pure: parse a time-window spec for `:logs-insights --window WINDOW`.
 /// Accepts `<n><unit>` with unit `m` / `h` / `d` — e.g. `30m`, `6h`, `7d`.
 /// Returns the window length in *milliseconds* so callers can subtract
-/// from `Utc::now().timestamp_millis()` directly. Returns `None` for
+/// from `jiff::Timestamp::now().as_millisecond()` directly. Returns `None` for
 /// malformed input or non-positive values so the caller surfaces a
 /// usage error instead of silently substituting a wrong window.
 ///
@@ -64,8 +64,8 @@ pub(crate) fn parse_window_ms(input: &str) -> Option<i64> {
         'd' => num.checked_mul(24 * 60 * 60_000),
         _ => return None,
     }?;
-    // Bound to chrono-safe range: callers subtract this from now()
-    // as a chrono::Duration, which panics past ±262,000 years.
+    // Bound to a safe range: callers subtract this from now() as a
+    // jiff::SignedDuration, and a Timestamp panics past ±9,999 years.
     // 100 years of milliseconds is far beyond any real window.
     const MAX_WINDOW_MS: i64 = 100 * 365 * 24 * 60 * 60 * 1_000;
     if ms > MAX_WINDOW_MS {
@@ -493,13 +493,13 @@ impl AwsClient {
         within: std::time::Duration,
     ) -> Result<crate::app_tab::TopErrors> {
         let query = crate::app_tab::top_errors_query(fingerprint);
-        let end = chrono::Utc::now();
-        let start = end - chrono::Duration::minutes(crate::app_tab::TOP_ERRORS_WINDOW_MINS);
+        let end = jiff::Timestamp::now();
+        let start = end - jiff::SignedDuration::from_mins(crate::app_tab::TOP_ERRORS_WINDOW_MINS);
         let r = self
             .run_insights_query_within(
                 std::slice::from_ref(&group),
-                start.timestamp_millis(),
-                end.timestamp_millis(),
+                start.as_millisecond(),
+                end.as_millisecond(),
                 &query,
                 Some(within),
             )

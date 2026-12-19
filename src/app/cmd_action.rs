@@ -215,7 +215,7 @@ impl App {
             source: source_name.to_string(),
             target: target_name.to_string(),
             version_label: label.clone(),
-            at: chrono::Utc::now(),
+            at: jiff::Timestamp::now(),
         });
         self.open_parameterised_action_on(
             target,
@@ -313,7 +313,10 @@ impl App {
         // one row per region (all placeholders) so the overlay
         // can render immediately. Pre-flight messages populate
         // each row as they land.
-        let rollout_id = format!("rollout-{}", chrono::Utc::now().format("%Y%m%dT%H%M%SZ"));
+        let rollout_id = format!(
+            "rollout-{}",
+            jiff::Timestamp::now().strftime("%Y%m%dT%H%M%SZ")
+        );
         let flow = crate::mode_action::RolloutFlow {
             rollout_id: rollout_id.clone(),
             env_name: env_name.clone(),

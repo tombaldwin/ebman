@@ -428,7 +428,7 @@ fn write_crash_report(info: &panic::PanicHookInfo<'_>) {
         return;
     }
     prune_old_crash_reports(&dir, MAX_CRASH_REPORTS);
-    let ts = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+    let ts = jiff::Timestamp::now().strftime("%Y%m%dT%H%M%SZ");
     let path = dir.join(format!("crash-{ts}.log"));
     let location = info
         .location()

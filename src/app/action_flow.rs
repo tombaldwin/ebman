@@ -944,7 +944,7 @@ impl App {
                         target.clone(),
                         DeploySnapshot {
                             previous_version_label: previous,
-                            taken_at: chrono::Utc::now(),
+                            taken_at: jiff::Timestamp::now(),
                         },
                     );
                 }
@@ -967,8 +967,8 @@ impl App {
                     .get(&target)
                     .map(|s| s.previous_version_label.clone())
                     .unwrap_or_default();
-                let armed_at = chrono::Utc::now();
-                let deadline_at = armed_at + chrono::Duration::seconds(secs as i64);
+                let armed_at = jiff::Timestamp::now();
+                let deadline_at = armed_at + jiff::SignedDuration::from_secs(secs as i64);
                 self.armed_watchdogs.insert(
                     target.clone(),
                     ArmedWatchdog {
@@ -994,8 +994,8 @@ impl App {
             // auto-rollback so both flags can coexist.
             if let Some(secs) = modal.params.wait_for_green_secs {
                 let target_label = modal.params.deploy_version.clone().unwrap_or_default();
-                let armed_at = chrono::Utc::now();
-                let deadline_at = armed_at + chrono::Duration::seconds(secs as i64);
+                let armed_at = jiff::Timestamp::now();
+                let deadline_at = armed_at + jiff::SignedDuration::from_secs(secs as i64);
                 self.watching_deploys.insert(
                     target.clone(),
                     WatchingDeploy {
