@@ -17,9 +17,11 @@ ignore = [
     "RUSTSEC-2026-0258",
     # chrono is unmaintained (an informational notice: no vulnerability,
     # and no version to move to). ebman uses it directly throughout, and
-    # the move to a maintained crate is the next piece of work; this
-    # entry goes in the commit that drops chrono. Accepted by the
-    # maintainer 2026-12-19 so 0.50.1's url and serde_json fixes can ship.
+    # the move to a maintained crate is the next piece of work. TEST
+    # builds also reach it, through `aws-smithy-mocks` (a dev-dependency)
+    # -> aws-smithy-protocol-test -> cbor-diag, so once ebman drops it
+    # this entry narrows to that test-only path, like the h2 one above,
+    # rather than going away. Reviewed 2026-12-19.
     "RUSTSEC-2026-0543",
 ]
 
