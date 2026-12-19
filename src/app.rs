@@ -465,10 +465,11 @@ pub struct App {
     pub(crate) release_date: Option<&'static str>,
     /// The operator's time zone, for the views that show local time.
     ///
-    /// Looked up once here, because the lookup reads `/etc/localtime`
-    /// and `TZ`: a render path must not touch the filesystem or the
-    /// environment (`.candor/policy`), and drawing calls this on every
-    /// frame. chrono's `Local` did the same read on every call; candor
+    /// Looked up once, by `App::new` through its `MachineSeed`, because
+    /// the lookup reads `/etc/localtime` and `TZ`: a render path must
+    /// not touch the filesystem or the environment (`.candor/policy`),
+    /// and drawing calls this on every frame. Every other App, tests
+    /// included, is in UTC. chrono's `Local` did the same read on every call; candor
     /// did not model it, and it does model jiff's `TimeZone::system()`.
     pub(crate) local_tz: jiff::tz::TimeZone,
     /// When `true`, `run()` exits and `main()` re-execs the binary so the
@@ -1253,6 +1254,7 @@ pub(crate) struct MachineSeed {
     config_seen: Option<crate::config::ConfigStamp>,
     config_file: Option<std::path::PathBuf>,
     freeze: crate::freeze::FreezeStore,
+    local_tz: jiff::tz::TimeZone,
 }
 
 impl MachineSeed {
@@ -1271,6 +1273,7 @@ impl MachineSeed {
             config_seen: None,
             config_file: None,
             freeze: crate::freeze::FreezeStore::isolated(),
+            local_tz: jiff::tz::TimeZone::UTC,
         }
     }
 }
@@ -1366,6 +1369,7 @@ impl App {
                 config_seen,
                 config_file: Some(config_file),
                 freeze: crate::freeze::FreezeStore::real(),
+                local_tz: jiff::tz::TimeZone::system(),
             },
         );
         app.rebuild_view();
@@ -1489,6 +1493,7 @@ impl App {
             config_seen,
             config_file,
             freeze,
+            local_tz,
         } = seed;
         let (sort_key, sort_desc) = parse_sort(persisted.sort.as_deref());
         let context = aws.context.clone();
@@ -1631,7 +1636,7 @@ impl App {
             why_items: Vec::new(),
             update_available: None,
             release_date: crate::ui::release_date(),
-            local_tz: jiff::tz::TimeZone::system(),
+            local_tz,
             reload_requested: false,
             pending_shell_target: None,
             pending_env_edit: None,

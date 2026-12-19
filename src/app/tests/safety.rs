@@ -2496,6 +2496,7 @@ fn the_fresh_app_reads_nothing_from_the_machine() {
             "std::env::var",
             "FreezeStore::real",
             "latest_session_expiry",
+            "TimeZone::system",
             "stamp_of",
             "plugins::load",
             "config_path",
