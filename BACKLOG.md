@@ -236,6 +236,25 @@ Tier definitions:
   not, and has its own polling and per-GB cost, so it is a ruling,
   not a fix.
 
+- [ ] **`recent_logs`: one throttled group still fails the whole call.**
+  *(Tier 3; from the 0.50.1 release review.)* Groups are read four at a
+  time against one account's `FilterLogEvents` rate; a group whose SDK
+  retries run out returns `Err`, and the `?` drops every other group's
+  rows. Better: the failed group makes the answer `complete: false` and
+  is named in the answer, keeping the rest. Needs a mock test, and a
+  decision on which errors (AccessDenied?) should still fail the call.
+- [ ] **`recent_logs`'s EB-tail fallback is not on the call's deadline.**
+  *(Tier 3; from the 0.50.1 release review, older than it.)* It waits up
+  to 8s for a sample and 15s to fetch it, after the group lookup, which
+  can now take up to 20s; the sum can pass the 30s tool limit. The
+  tail's own waits should come out of the deadline the CloudWatch path
+  uses.
+- [ ] **The in-flight half of the `recent_logs` deadline is untested.**
+  *(Test hygiene.)* `timeout_at` around a page, and the 20s bound on the
+  group lookup, need a mock that is slow, and `aws-smithy-mocks` answers
+  at once; only the check before each page is pinned
+  (`a_scan_past_its_deadline_reports_incomplete`).
+
 - [ ] **Decision: should a TUI rebuild render red?** MCP annotates
   `rebuild` destructive (`Verb::destructive` — it replaces every
   instance), while the TUI's `Action::confirm_in_red` deliberately

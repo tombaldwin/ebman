@@ -208,6 +208,12 @@ and the release deferred. Items 7–16 of the previous window shipped
 
 ### Released
 
+**0.50.1 (2026-12-19)**: `recent_logs` answers with partial rows and
+`complete: false` instead of timing out over a wide window (a field
+report from a production fleet); `url` and `serde_json` past this
+month's advisories; `chrono`'s unmaintained notice accepted in
+`deny.toml` until the move off it, which is next.
+
 **0.50.0 (2026-11-13)**: ten features from the Fable review, as one
 release: env health in `why`, platform lifecycle (EBL021), managed
 updates, whole-DLQ redrive, rollback/abort/swap/scale on the CLI and

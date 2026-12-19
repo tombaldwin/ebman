@@ -6,14 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.50.1] - 2026-12-19
+
+### Security
+
+- **`url` 2.5.9 and `serde_json` 1.0.157.** Advisories published since
+  0.50.0: a stack overflow in `Url::origin()` on nested `blob:` URLs
+  (RUSTSEC-2026-0592), and in `serde_json` a stack overflow parsing
+  untrusted input (RUSTSEC-2026-0650, which applies here: the MCP server
+  parses what its client sends), `RawValue` skipping validation
+  (RUSTSEC-2026-0649) and a non-UTF-8 error message (RUSTSEC-2026-0659).
+  `serde` and `pin-project-lite` move off yanked versions. All within
+  their existing ranges.
+- **`chrono` is unmaintained (RUSTSEC-2026-0543).** An informational
+  notice, with no vulnerability and no version to move to. It is
+  accepted in `deny.toml` for this release; moving off `chrono` is the
+  next piece of work.
+
 ### Fixed
 
 - **MCP `recent_logs` returns what it has instead of timing out.** Over
   a wide window, an env's log groups were read one after another with
-  only a page cap to stop them, so the call ran past the client's 30s
-  tool limit and came back with nothing. The groups are now read
-  together and the scan stops after 20s, answering with the rows it
-  found and `complete: false`.
+  only a page cap to stop them, so the call ran past ebman's own 30s
+  tool limit and came back with nothing. The groups are now read four
+  at a time, and finding and reading them stops 20s into the call,
+  answering with the rows found and `complete: false`. When listing the
+  groups alone takes that long, the error says to name one with
+  `log_group`.
 
 ## [0.50.0] - 2026-11-13
 
@@ -4765,7 +4784,8 @@ Initial public release. Headline surface:
 - Published to crates.io as `ebman`.
 - Homebrew tap at `tombaldwin/homebrew-tap`.
 
-[Unreleased]: https://github.com/tombaldwin/ebman/compare/v0.50.0...HEAD
+[Unreleased]: https://github.com/tombaldwin/ebman/compare/v0.50.1...HEAD
+[0.50.1]: https://github.com/tombaldwin/ebman/compare/v0.50.0...v0.50.1
 [0.50.0]: https://github.com/tombaldwin/ebman/compare/v0.49.0...v0.50.0
 [0.39.1]: https://github.com/tombaldwin/ebman/compare/v0.39.0...v0.39.1
 [0.39.0]: https://github.com/tombaldwin/ebman/compare/v0.38.0...v0.39.0
