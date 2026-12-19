@@ -12,24 +12,24 @@
 class Ebman < Formula
   desc "k9s-style TUI for AWS Elastic Beanstalk"
   homepage "https://github.com/tombaldwin/ebman"
-  version "0.50.0"
+  version "0.50.1"
   license "MIT OR Apache-2.0"
 
   if OS.mac?
     if Hardware::CPU.arm?
       url "https://github.com/tombaldwin/ebman/releases/download/v#{version}/ebman-v#{version}-aarch64-apple-darwin.tar.gz"
-      sha256 "1268e977d27c913c65d59e1004d7bfeb7de48f26d0fcc73375130327cc327eb9"
+      sha256 "785291416e1e1df776a203f5be5ba4aef2013cc0efb830a2a48b018623b6390f"
     else
       url "https://github.com/tombaldwin/ebman/releases/download/v#{version}/ebman-v#{version}-x86_64-apple-darwin.tar.gz"
-      sha256 "1e80b9bf2106f904fba6d149ae71661b982e3b3ce972ada7cf4de0698781d5db"
+      sha256 "4cecf0c882aba2a341de5932dc61bac55121da7679fe1aa4be2f346a7d566f28"
     end
   elsif OS.linux?
     if Hardware::CPU.arm?
       url "https://github.com/tombaldwin/ebman/releases/download/v#{version}/ebman-v#{version}-aarch64-unknown-linux-gnu.tar.gz"
-      sha256 "fb06079a0172de12aa842d03a30193d4628d0cd4bf39248a02aa66d55451e009"
+      sha256 "c0e453d09ff76e3bca42c89003543842eccb5f23fde911e54950204b40004f4a"
     else
       url "https://github.com/tombaldwin/ebman/releases/download/v#{version}/ebman-v#{version}-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "ed3e4047c4c122ab3fd2974fa78b40ad158ac8fc941a69775c65f706e5b0df4d"
+      sha256 "70fa8b62f273bf7f58cf152f20619b54a17fb905f944b2668c9872b3e30e0190"
     end
   end
 
