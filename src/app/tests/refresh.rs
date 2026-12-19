@@ -2651,3 +2651,41 @@ fn a_rollback_target_is_named_or_read_and_never_the_current_or_missing() {
     assert!(rollback_version_known("a", "gone", &versions)
         .is_err_and(|e| e.contains("'gone' does not exist for application 'a'")));
 }
+
+/// The exact lineage body, and both zero cases: a deploy with a single
+/// event took no measurable time and gets no "took" line, and two
+/// deploys stamped the same instant get no "Δ since previous".
+#[test]
+fn format_lineage_omits_zero_spans_and_gaps() {
+    let ts = |h, mi| {
+        jiff::civil::datetime(2026, 5, 24, h, mi, 0, 0)
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp()
+    };
+    let mk = |t, vl: &str| crate::aws::Event {
+        at: Some(t),
+        env: "e".into(),
+        application: "a".into(),
+        message: "deploy event".into(),
+        severity: "INFO".into(),
+        version_label: Some(vl.into()),
+    };
+    let evs = vec![
+        mk(ts(12, 5), "build-9"),
+        mk(ts(12, 0), "build-9"),
+        mk(ts(10, 0), "build-8"),
+        mk(ts(10, 0), "build-7"),
+    ];
+    assert_eq!(
+        crate::app::format_lineage("prod", &evs),
+        "Deploy lineage — prod\n\
+         3 deploy(s), newest first.  Δ = gap between deploy starts.\n\n\
+         \x20 ▸ 2026-05-24 12:00:00Z  build-9\n\
+         \x20      took 5m\n\
+         \x20      Δ 2h since previous deploy\n\n\
+         \x20 ▸ 2026-05-24 10:00:00Z  build-8\n\n\
+         \x20 ▸ 2026-05-24 10:00:00Z  build-7\n\n\
+         esc / q to close"
+    );
+}
