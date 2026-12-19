@@ -589,3 +589,111 @@ async fn an_alarm_prefix_adds_alarms_by_name_and_all_come_back_firing_first() {
         "an empty prefix matches nothing"
     );
 }
+
+/// Every metric fetch asks for the `range_secs` that END now: a window
+/// computed the wrong way round starts after it ends, and CloudWatch
+/// answers that with nothing rather than an error. The mock only
+/// answers a request whose window is exactly `range_secs` and runs
+/// forwards, so any other window fails the call.
+#[tokio::test]
+async fn every_metric_fetch_asks_for_the_window_that_ends_now() {
+    use aws_sdk_cloudwatch::operation::get_metric_data::GetMetricDataOutput;
+    const RANGE: i64 = 900;
+    let window_is_right =
+        |req: &aws_sdk_cloudwatch::operation::get_metric_data::GetMetricDataInput| match (
+            req.start_time(),
+            req.end_time(),
+        ) {
+            (Some(s), Some(e)) => e.secs() - s.secs() == RANGE,
+            _ => false,
+        };
+    let rule = mock!(aws_sdk_cloudwatch::Client::get_metric_data)
+        .match_requests(window_is_right)
+        .then_output(|| GetMetricDataOutput::builder().build());
+    let client = client_with_cw(mock_client!(
+        aws_sdk_cloudwatch,
+        aws_smithy_mocks::RuleMode::MatchAny,
+        [&rule]
+    ));
+
+    client
+        .fetch_env_metrics("poly-prod", RANGE)
+        .await
+        .expect("the env metrics' window");
+    let custom: Vec<crate::aws::cloudwatch::CustomMetricQuery> = vec![(
+        "cpu".into(),
+        "AWS/EC2".into(),
+        "CPUUtilization".into(),
+        "Average".into(),
+        Vec::new(),
+    )];
+    client
+        .fetch_custom_env_metrics("poly-prod", RANGE, &custom)
+        .await
+        .expect("the custom metrics' window");
+    let spec = crate::config::parse("app.e.namespace = \"N\"\napp.e.metric.m = \"X|Sum\"\n")
+        .app_tabs
+        .envs
+        .remove("e")
+        .unwrap();
+    client
+        .fetch_app_metrics("e", RANGE, &spec)
+        .await
+        .expect("the app metrics' window");
+    assert_eq!(rule.num_calls(), 3, "each fetch made its one call");
+}
+
+/// Custom metrics come back as the operator added them: each spec's
+/// label and points, in spec order whatever order CloudWatch answers in.
+#[tokio::test]
+async fn custom_metrics_come_back_in_spec_order_with_their_points() {
+    use aws_sdk_cloudwatch::operation::get_metric_data::GetMetricDataOutput;
+    use aws_sdk_cloudwatch::types::MetricDataResult;
+    use aws_smithy_types::DateTime as SdkDateTime;
+
+    let result = |id: &str, v: f64| {
+        MetricDataResult::builder()
+            .id(id)
+            .timestamps(SdkDateTime::from_secs(1_779_876_000))
+            .values(v)
+            .build()
+    };
+    let rule = mock!(aws_sdk_cloudwatch::Client::get_metric_data).then_output(move || {
+        GetMetricDataOutput::builder()
+            .metric_data_results(result("m1", 7.0))
+            .metric_data_results(result("m0", 42.0))
+            .build()
+    });
+    let client = client_with_cw(mock_client!(aws_sdk_cloudwatch, [&rule]));
+    let specs: Vec<crate::aws::cloudwatch::CustomMetricQuery> = vec![
+        (
+            "cpu".into(),
+            "AWS/EC2".into(),
+            "CPUUtilization".into(),
+            "Average".into(),
+            Vec::new(),
+        ),
+        (
+            "queue".into(),
+            "AWS/SQS".into(),
+            "ApproximateNumberOfMessagesVisible".into(),
+            "Maximum".into(),
+            vec![("QueueName".into(), "jobs".into())],
+        ),
+    ];
+    let series = client
+        .fetch_custom_env_metrics("poly-prod", 900, &specs)
+        .await
+        .expect("fetch");
+    let got: Vec<(String, Vec<f64>)> = series
+        .iter()
+        .map(|s| (s.label.clone(), s.points.iter().map(|(_, v)| *v).collect()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("cpu".to_string(), vec![42.0]),
+            ("queue".to_string(), vec![7.0])
+        ]
+    );
+}

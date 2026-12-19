@@ -201,3 +201,30 @@ fn local_zone_spend_goes_to_its_parent_region() {
     assert_eq!(folded.get(&key("api", "us-west-2")), Some(&12.0));
     assert_eq!(folded.len(), 1);
 }
+
+/// The cost window is the thirty days up to today: Cost Explorer's End
+/// is exclusive, so Start is thirty days before it. The mock answers
+/// only that window, so one computed the wrong way round, or a day or
+/// two long, fails the fetch.
+#[tokio::test]
+async fn fetch_env_costs_asks_for_the_last_thirty_days() {
+    use aws_sdk_costexplorer::operation::get_cost_and_usage::GetCostAndUsageOutput;
+    let rule = mock!(aws_sdk_costexplorer::Client::get_cost_and_usage)
+        .match_requests(|req| {
+            let Some(period) = req.time_period() else {
+                return false;
+            };
+            let day = |s: &str| jiff::civil::Date::strptime("%Y-%m-%d", s).ok();
+            match (day(period.start()), day(period.end())) {
+                (Some(start), Some(end)) => end.duration_since(start).as_hours() == 30 * 24,
+                _ => false,
+            }
+        })
+        .then_output(|| GetCostAndUsageOutput::builder().build());
+    let client = client_with_sub!(cost = mock_client!(aws_sdk_costexplorer, [&rule]));
+    client
+        .fetch_env_costs()
+        .await
+        .expect("the thirty-day window");
+    assert_eq!(rule.num_calls(), 1);
+}
